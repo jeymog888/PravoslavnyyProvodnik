@@ -71,8 +71,9 @@ private fun VisitPlan.caption(): String = LocalDate.parse(service.date)
 @Composable
 private fun VisitArt() {
     val context = LocalContext.current.applicationContext
-    val picture by produceState<ImageBitmap?>(null, context) {
-        value = withContext(Dispatchers.IO) {
+    var picture by remember(context) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(context) {
+        picture = withContext(Dispatchers.IO) {
             try {
                 context.assets.open("guide/path.webp").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
             } catch (_: java.io.IOException) { null }
