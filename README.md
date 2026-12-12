@@ -1,6 +1,6 @@
 # Феория · θεωρία
 
-[Цели 1.3.0-beta01](GOALS.md) · [Приёмка и запуск беты](verification/v1.3/README.md) · [План](PLANS.md) · [Что проверено](harness/STATUS.md) · [Архитектура](ARCHITECTURE.md) · [Порядок работы](AGENTS.md)
+[Цели 1.3.0-beta02](GOALS.md) · [Приёмка и запуск беты](verification/v1.3-beta02/README.md) · [План](PLANS.md) · [Что проверено](harness/STATUS.md) · [Архитектура](ARCHITECTURE.md) · [Порядок работы](AGENTS.md)
 
 Публичная версия и рабочая ветка проверяются отдельно. Для разработки установите JDK 17, Android SDK Platform 35, Platform Tools и Build Tools 34.0.0. Укажите JAVA_HOME и ANDROID_HOME на локальные каталоги. Запустите команды из раздела сборки ниже. Корпус переводов и ограничения проверок описаны в [матрице качества](docs/QUALITY.md). Конфиденциальные данные в конфигурацию проекта не добавляются.
 

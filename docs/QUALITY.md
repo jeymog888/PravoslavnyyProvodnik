@@ -1,6 +1,6 @@
 # Приёмка Android
 
-Для 1.3.0-beta01 основа и границы среды описаны в [аудите](../harness/context/1.3-audit.md). Из корня репозитория с JDK 17, Android SDK 35 и Build Tools 34.0.0, через проверенный Wrapper 8.7.
+Для 1.3.0-beta02 основа и границы среды описаны в [аудите](../harness/context/1.3-beta02-audit.md). Из корня репозитория с JDK 17, Android SDK 35 и Build Tools 34.0.0, через проверенный Wrapper 8.7.
 
 ```sh
 git status --short --branch
@@ -41,3 +41,9 @@ python3 -B scripts/harness/release_contract.py
 ```
 
 Дождаться завершения всех 41 проверок. Этот набор и набор снимков пересекаются. Складывать их как уникальные сценарии нельзя. При отказе сохранить первый отчёт, сверить результат каждого теста, состояние устройства и показ клавиатуры. Отдельно указать прерванные сценарии. Не перезаписывать первую ошибку повтором.
+
+## Контроль версии 1.3.0-beta02
+
+Изменения правил проверять на двух уровнях. RegularScheduleTest сверяет публикацию обычного порядка. ParishVisitLookupTest сверяет ограничения, таблицы и происхождение сведений. Для личного выбора обязательны UserServiceStartTest и проверка количества чтений в DisplayAndOverviewTest. Испорченный последний указатель не должен затрагивать сами книги. Проверка без сети из AppNavigation охватывает повторную смену дня после перехода к расписанию.
+
+На Android в одном прогоне собрать VisitFlowTest, DisplayAndOverviewTest, NoviceGuidanceFlowTest, BookClueNavigationTest, BookReaderPlaybackTest, ReadingHelpFlowTest, ReadingDraftFlowTest, ChurchVisitFlowTest, ChurchSearchUxTest и ChurchReadingEntryTest. Захват экрана включается только для изолированного пакета preview. Проверить и случай, когда ближайшая служба завтра, а выбранная вкладка сегодня. Поворот моделируется восстановлением сохранённого состояния Compose. Проверку физического поворота, масштабирования пользователем и TalkBack вести отдельно.

@@ -1,0 +1,327 @@
+{
+  "version": "1.3.0-beta02",
+  "code": 19,
+  "package": "ru.liturgyguide.preview",
+  "base": "811c4652d78a45971fa17879e3b31c3c57dbb076",
+  "main": "df2585d1702c6afbd02068aa1092fc3b3a371533",
+  "appCommit": "21cfd4072a57243d58c6e041fe2fdf066d073c06",
+  "before": {
+    "appSha256": "2bd22eb402d2a98b0a525e555322be2f3fc1e74d5bbeba1578ea94b316d1e866",
+    "regressionExamples": {
+      "jvmPassed": 26,
+      "jvmTotal": 31,
+      "androidPassed": 0,
+      "androidTotal": 9
+    }
+  },
+  "apk": {
+    "sha256": "e1c7ba9142b2ed74fab25e777fb988be3d992cb3c0d0237bf870bf127bc4aba0",
+    "bytes": 58458148,
+    "testsSha256": "19a09bcf50cdfd9aa13bc704bfca7b3a07dcfd7bd669b17fe19f977fefb62a25",
+    "certificateSha256": "b5aeb375d9b539e24d1d755f73b4a65ba63e4117b79110d52c95b088422c3f43",
+    "samePermissions": true
+  },
+  "local": {
+    "jvmPassed": 2395,
+    "classes": 262,
+    "corpus": {
+      "status": "PASS",
+      "corpusVersion": 11,
+      "corpusEntries": 3927,
+      "corpusSha256": "91640ea50619ba48cc4c0fa1fbeb01a948b61e9bdcb83082a9522a717f83b252",
+      "files": 16
+    },
+    "python": [
+      29,
+      66
+    ],
+    "repeat31": 31,
+    "focused76": 76,
+    "android": {
+      "api": 35,
+      "initialAttempt": {
+        "tests": 86,
+        "failures": 1
+      },
+      "final": {
+        "DisplayAndOverviewTest": 8,
+        "ReadingDraftFlowTest": 4,
+        "BookClueNavigationTest": 8,
+        "BookReaderPlaybackTest": 17,
+        "ChurchSearchUxTest": 1,
+        "VisitFlowTest": 13,
+        "ChurchVisitFlowTest": 8,
+        "ChurchReadingEntryTest": 8,
+        "ReadingHelpFlowTest": 11,
+        "NoviceGuidanceFlowTest": 8
+      },
+      "durationSeconds": 1325.094,
+      "additionalLocal": {
+        "ChurchDiscoveryScreenTest": 24
+      },
+      "additionalSeconds": 159.608,
+      "uniqueLocal": 110,
+      "wideRepeated": 2,
+      "launchSamplesMs": [
+        2512,
+        2936,
+        2699
+      ],
+      "launchMedianMs": 2699,
+      "sha256": {
+        "01-arrival.png": "f130c74a28f464c7a16c40f0e88a333b63c54c0c04a0b1c0f2a40e4f7306e344",
+        "02-guest.png": "9b0d2adc75656741f82efe57bab5ce61a4cd44e520a41790409d59ce761a0c3d",
+        "03-communion.png": "bbde34a5f1f48ead36ca02df3f948170de37c97c133665682920a34553a433f7",
+        "04-saturday.png": "c0e3a926781d2d5e7aca31d9b953f93a8fa074505c406ecabd368eebc72e369d",
+        "05-cherubic.png": "5e0fccab1fcfa49ab25ead214780c8b5d5320c0d72f2935d7b559340f1e8a625",
+        "06-known-time.png": "6e4e24ae64c5599e2ef0bc2560020dc64ea24c37e9b3ac0a9c269f6b39fecc53",
+        "07-personal.png": "210a923b9fcbe49347770f134a3c91f9380d6e108d01042b8dc9296d5c0077ec",
+        "08-manual.png": "6925e70c4bb205d6cb0f00be09e3cf1bcad26e248daba06b5a227dfd38861b38",
+        "09-invalid-time.png": "979c57854868104b67dda20f29d637cfbd6f57e2fc86ed19bdb76da64bafeb57",
+        "10-reader-before.png": "e97dad6bba22a6b5139270ac14acc4893afd278a9c1e4c31e4c9049dcd728855",
+        "11-reader-after.png": "1f0b0c552c9288bcb0c5d4197ea411d36ed23c252dde933b8572a477350ab788",
+        "12-reader-meaning.png": "aae31b88cdcbcef349f2ec13c6e043639d7254b2372089df6bd71f1694ccafcd",
+        "13-reader-order.png": "78a9fdd4c4ee1cac11c1f41830b7e12b88b073e59c09dd996830b7aedfc18cb0",
+        "14-reader-words.png": "4d605675d5c652d360c93d7bbe06da86dfef926eb17f3217668487c4fd7c3fe2",
+        "15-unsure.png": "46132de2a0bd31bc39b0c7f79ce794368a28e619c5402875a76d00cb978f8be2",
+        "16-evening.png": "520ac1358aada95defdc4199309774b5fff5f998de62e78d4632b7cb89d8599c",
+        "17-cup.png": "2a5610e3420e258c7b3702afc30303d7cb9110a6e56cb3042f7adffecc035ea1",
+        "18-compare.png": "8640bb8af90aa6cfe21f8282a5faa2e6bf52aef5725a2399fb55c0a0c3d6144c",
+        "19-meaning.png": "bded7a5c7a1dc0dc95365516be6581bd06883ad286a2132c169e0de3115abd21",
+        "20-outline.png": "a6656ecffde2a194073dd5354d78a3c988245a859a1dde5eee42e783a2c806f6",
+        "21-prayer.png": "e2b09ab5b26ae9695288a6f948a728573587945b400dfa6cda703e3cdc64feca",
+        "22-large.png": "254b5cca446c54099644e811fc5b3f14e44ca38d1d34e803274352ea2f7d8557",
+        "23-gospel.png": "5aa5eb14be169b69c7f388b072c886dfc8f8a44c98b4f954dca8c8c72417b7c0",
+        "24-start.png": "5a5ca9f811c4a2c0c12b6b40f30fe0d936f75e76c5b70034d51a4ebd42bd122a",
+        "25-night.png": "37f2ced7ff8174982b03a4aac9c6b65e4363fe140c521d27baac1d618f9b850b",
+        "26-vespers.png": "239ffe91681cfd8bc201883ec87705fd4e2e50f1cbb89f289d799ae1bb5d4ff4",
+        "27-home.png": "24496c790b50512eabc93adda7c1a5956ccaf92dfdf6d38bfe722303435133f9",
+        "28-prepare.png": "9e26e9ec94f3e991fdc5a3f72923e56c542e8c9e8b8de308b87e4c42e6521739",
+        "29-map.png": "c78cd125ee5ea39938ca6b2e4465963f0e6b92cd44897b2f0e875f2adf60aa7b",
+        "30-morning.png": "7968026368825fcb5d23128240ffe4fb7c318fcd1f2c7e3be360e6d7f4f39b53",
+        "31-prayer-dialogue.png": "91834b8a221e3bbb1d8b4ae7aa0a6c9d544808ff785154ff576ef84b659f81d2",
+        "32-word.png": "7bc18a0ea29978d7c5890227f77d53e2a6c4d76be604c975be2cc5dd5e6eedf7",
+        "33-reader-sights.png": "0666c2803fe9ad779539a5497884f8d10cdd86cacc1a38a29c0b3a91cf1c60d0",
+        "34-reader-found.png": "1f0b0c552c9288bcb0c5d4197ea411d36ed23c252dde933b8572a477350ab788",
+        "35-common-prayer.png": "359a1e7fd86d600f67940da873468c313ab9d4656ccb6a57c8e1c1975a6941bf",
+        "36-visit-large.png": "7278e9fedff9c6db7dd66f0706f78d9e3de26c3cd4605ad29a17291eb3ea169b",
+        "37-temple.png": "7346add39d0d7550a07760aef600e3b66b803cf004792fa80be9a045b291f17e",
+        "38-choir.png": "31d4ccb840bfe9154378ab0a2feece7280d2350f62a00896ff33a8c765ab2040",
+        "39-temple-night.png": "1edfe54cafe31d6722c283e97cc2bca9ea829671f97e5228c79ecdab05fb761f",
+        "40-outline-large.png": "75971e9e3774bbb25faba15c58aeb0b2f6ccc6dad431df5eb3eecd3ccb1f89b2",
+        "41-tempo.png": "9d45ab4674acc5759eea61b1785529bbdf0cd5baf98696a2e591dfbb67b80f7e",
+        "42-now.png": "b1319d6184745f4cd0124ab3ddde6b99c2f4a75c2ae4cb45ff61ec9f39dfaf99",
+        "43-objects.png": "ff1010f197c29a80a129786222ac93a3f9576fd730140a398acc2acc63576ea5",
+        "44-censer.png": "8d70d5e4d9017655f53651ed5e24b99bc96ae6a8683c4991d38d81540a4f98e5",
+        "45-entrance.png": "90ab5c6fa120123f6800573c0b410c2edf7959ead88278902948f6e5b34bc2ca",
+        "46-entrance-guide.png": "87c2408e9f7d2a21d8158a4974207e98b026b4876178ca932e2dc75b313c6871",
+        "47-quiet.png": "961151741f131a984302ac3320cfcfbb675f1c152fd650ba8dd6c7cab2da8167",
+        "48-objects-night.png": "cf97f5a35db506d8e97ff06d767a5824f87538ce465970e4adc7fd957d1132cd",
+        "49-home-objects.png": "ad119ca6302c99eb9e4ac6cfcada3d2d0d0691d92c55bc26397cb2c4227107d3",
+        "50-hours.png": "a2c8943bf781e6cefc6f4ccac105ae9f4cd1ba3da967754869cfa789476b2110",
+        "51-morning-parts.png": "614c5f1872352dfdf1cbd470221206ee635e45f3eeeac6c380e98558db91965b",
+        "52-church-search.png": "13409e7822977b35b2d08c2a0741df2440f3b2ecc018a41e729c1e59d2c2c4b1",
+        "53-visit-day.png": "3557554917b9b636e22a85b4b1e17e5496b1bebf72304659e6f75570d8e8c255",
+        "54-visit.png": "317305412caa9626fd1db26e63e3fd4f8cee45dab6190a4443a886a9004a22cf",
+        "55-visit-site.png": "5bbcd32ad972c0681e60c700911960b5400a5eb5a41b75eed664f4e4b58e1291",
+        "56-check-time.png": "2285451b7427ff6df37d0b97d18e9ce38ac0742c4326e924c71a043dfdec9ca0",
+        "57-visit-schedule.png": "d3c45bf846d6bc3477468715b281f18878a4da32af6f5abfb04a236bc3b68871",
+        "58-visit-large.png": "d94d363498d3a5d38ae054d8c656af4b0ff8a86a6aef3943160961ceaf023d22",
+        "59-visit-source.png": "99243d10672a2b206f59beb47d7bf45fea9850388926d57788af1068d5604064",
+        "60-compact-tempo.png": "f29bde5218c6b3c778f99710e1e504a735f492d4c1a09443ce374ba25e90a775",
+        "61-visit-confirmed.png": "99e813640412fc804a5a4dcf3fd3dbe11f256366e233ac023bed5c1a4c2d981d",
+        "62-visit-usual.png": "ba7714397dbbf1fb29fe3e7d919aa31946cd2559d1d38a9a8acb3e81a12cc585",
+        "63-visit-parish.png": "3916a0acc3f13922d3aa10a770712a0b7e7705d6f6d8c6115a28d738a867d796",
+        "64-reader-return.png": "c77160539a08fb0aa3ea588a48d9c5227ce0b9ea4cd34f2d9eb681daf0881c77"
+      },
+      "wideSha256": {
+        "63-visit-parish.png": "7c876a820139fceefa784e47f6b4141f3f737836958dc6d8285be87267b78f1f",
+        "64-reader-return.png": "1445b0ef6d04fed4f6b2006ee757826ca4fb77bbd501458d3be5bb89aabdd7dd"
+      }
+    }
+  },
+  "actions": [
+    {
+      "id": "49017890162",
+      "jvm": {
+        "tests": 2395,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 262
+      },
+      "lint": {
+        "total": 21,
+        "severity": {
+          "Warning": 21
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "MutableCollectionMutableState": 2,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 0,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 0,
+        "counts": {}
+      },
+      "preparation": {
+        "environment": "NOT_READY",
+        "recovery_count": 1,
+        "test_exit_code": null,
+        "tests_started": false,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "KNOWN_LAUNCHER_ANR",
+            "reason": "visible focused Android-owned launcher ANR",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "post-recovery",
+            "verdict": "NOT_READY",
+            "reason": "launcher activity lacks one matching hidden window"
+          }
+        ]
+      }
+    },
+    {
+      "id": "49019400946",
+      "jvm": {
+        "tests": 2395,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 262
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 0,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 0,
+        "counts": {}
+      },
+      "preparation": {
+        "environment": "NOT_READY",
+        "recovery_count": 0,
+        "test_exit_code": null,
+        "tests_started": false,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "NOT_READY",
+            "reason": "HOME resolver is not the known CI launcher"
+          }
+        ]
+      }
+    },
+    {
+      "id": "49020978468",
+      "jvm": {
+        "tests": 2395,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 262
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 41,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 4,
+        "counts": {
+          "ChurchSearchUxTest": 1,
+          "ChurchDiscoveryScreenTest": 24,
+          "ChurchVisitFlowTest": 8,
+          "ChurchReadingEntryTest": 8
+        }
+      },
+      "preparation": {
+        "environment": "READY",
+        "recovery_count": 0,
+        "test_exit_code": 0,
+        "tests_started": true,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-1",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-2",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          }
+        ]
+      }
+    }
+  ],
+  "overlapMain86WithFinalCI": 17
+}
