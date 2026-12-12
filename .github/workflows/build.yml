@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      temple_only:
+        description: "На эмуляторе проверить только поиск, карточку храма и выбор дня"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -48,8 +54,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Only a manual run can select this shorter emulator suite. Unit tests, lint,
+      # both APK builds and the default PR/push checks always retain their full scope.
       - name: Run Android interface tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEMPLE_TESTS: ${{ inputs.temple_only && '-Pandroid.testInstrumentationRunnerArguments.class=ru.liturgyguide.ui.ChurchDiscoveryScreenTest,ru.liturgyguide.ui.ChurchReadingEntryTest,ru.liturgyguide.ui.ChurchVisitFlowTest,ru.liturgyguide.ui.ChurchSearchUxTest' || '' }}
         with:
           api-level: 35
           arch: x86_64
@@ -61,7 +71,7 @@ jobs:
           # IME tests observe a visible software keyboard before verifying dismissal.
           script: |
             adb -s emulator-5554 shell settings put secure show_ime_with_hard_keyboard 1
-            python3 scripts/ci/run_android_ui_tests.py --recover-known-launcher-anr --serial emulator-5554 --run-id "${{ github.run_id }}-${{ github.run_attempt }}" --out app/build/ci-diagnostics -- ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.feoriaCiDiagnostics=true -Pandroid.testInstrumentationRunnerArguments.feoriaCiDiagnosticsRun=${{ github.run_id }}-${{ github.run_attempt }}
+            python3 scripts/ci/run_android_ui_tests.py --recover-known-launcher-anr --serial emulator-5554 --run-id "${{ github.run_id }}-${{ github.run_attempt }}" --out app/build/ci-diagnostics -- ./gradlew --no-daemon connectedDebugAndroidTest $TEMPLE_TESTS -Pandroid.testInstrumentationRunnerArguments.feoriaCiDiagnostics=true -Pandroid.testInstrumentationRunnerArguments.feoriaCiDiagnosticsRun=${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
