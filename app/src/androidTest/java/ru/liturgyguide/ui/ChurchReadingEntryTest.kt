@@ -113,7 +113,7 @@ class ChurchReadingEntryTest {
             onOpenUrl = {}, onBack = {}, searchQuery = "", onSearchQueryChange = {}, onReadLiturgy = {},
             onOpenService = { opened += it }, now = Instant.parse("2026-11-10T05:30:00Z")) } }
         compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag("church_open_service"))
-        compose.onNodeWithTag("church_open_service").assertTextEquals("Открыть литургию").performClick()
+        compose.onNodeWithTag("church_open_service").assertTextEquals("Открыть часы и литургию").performClick()
         compose.runOnIdle { assertEquals(listOf(morning), opened) }
         compose.onNodeWithTag("schedule_source").assertDoesNotExist()
         compose.onNodeWithTag("church_content").performScrollToNode(hasText("Ещё в этот день"))
