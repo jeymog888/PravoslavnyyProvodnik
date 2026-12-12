@@ -161,9 +161,12 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         // Never mine those for contacts. Keep explicit closure/repair warnings as a veto.
         val posts = root.select("article.type-post,article.news-preview")
         var warning = false
+        var scheduleChange = false
         if (posts.size >= 2 && root.selectFirst("h1.site-title,h1.logo") != null) {
             val alert = Regex("(?iu)закрыт|перекрыт|недоступ|ремонт|не работает|временно|режим работы|часы работы")
             warning = posts.any { alert.containsMatchIn(it.text()) }
+            // A cancellation can invalidate a weekday rule without closing the building.
+            scheduleChange = posts.any { ScheduleCancellation.containsMatchIn(it.text()) }
             posts.remove()
         }
         val first = scope(root, parish)
@@ -198,6 +201,6 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         VisitReport(topics.filterValues { it !in foreign }, evidence { it.hours }.takeUnless { warning },
             evidence { it.entrance }.takeUnless { warning }, evidence { it.access }.takeUnless { warning },
             evidence { it.schedulePhone }, incomplete || warning, closureNotice = warning,
-            usual = evidence { it.usual }.takeUnless { warning || incomplete })
+            usual = evidence { it.usual }.takeUnless { warning || incomplete || scheduleChange })
     }
 }

@@ -92,4 +92,20 @@ class BriefOrderTest {
             assertNull(note, visit(data).usual)
         }
     }
+
+    @Test fun newsOfCancellationVetoesTheUsualTimeButDoesNotCloseTheDoors() {
+        fun frontPage(notice: String) = html(extra = "<article class='type-post'>$notice</article>" +
+            "<article class='news-preview'>Приходская встреча</article>").replace("<h1>", "<h1 class='site-title'>")
+        val ordinary = visit(frontPage("Перенесение мощей святителя Николая"))
+        assertEquals(VisitEvidence("В будни в 07:30, в выходные в 08:00", url), ordinary.usual)
+        for (note in listOf("Литургия по будням отменена", "Литургии не будет",
+            "Перенесение мощей святителя Николая. Начало службы перенесено")) {
+            val page = frontPage(note)
+            val found = visit(page)
+            assertNull(note, found.usual)
+            assertNull(note, rule(page))
+            assertEquals(note, VisitEvidence(doors, url), found.hours)
+            assertFalse(found.closureNotice)
+        }
+    }
 }
