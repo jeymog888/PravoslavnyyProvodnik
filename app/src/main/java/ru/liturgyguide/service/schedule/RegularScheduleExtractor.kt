@@ -19,7 +19,6 @@ internal object RegularScheduleExtractor {
     private val exception = Regex("(?iu)\\b(?:кроме|исключая|за исключением|только|вместо|по договор[её]нности|временно|по предварительной|изменени[яеи]|измен[её]н[а-яё]*|приостанов[а-яё]*|закры[твы][а-яё]*|не бывает|не будет|не служ[а-яё]*|не провод[а-яё]*|не соверша[а-яё]*|нет богослужений|служб нет|богослужений нет|летом|зимой|на время|в период|во время поста|в пост|постом|через неделю|не кажд[а-яё]*|по ч[её]тным|по неч[её]тным)\\b")
     private val venueLocation = Regex("(?iu)\\b(?:в|во)\\s+(?:[а-яё-]+\\s+){0,3}(?:храме|соборе|церкви|приделе|часовне)\\b")
     private val worship = Regex("(?iu)(богослуж|служб|литурги|молеб|исповед|всенощ|вечерн)")
-    private val hiddenStyle = Regex("(?iu)display\\s*:\\s*none|visibility\\s*:\\s*hidden|line-through")
 
     // A parish profile can put a century of building history directly after its schedule field.
     private val otherProfileField = Regex("(?iu)^(?:краткая историческая справка|статус собора|настоятель|престольные праздники|язык богослужений)\\s*:")
@@ -41,7 +40,7 @@ internal object RegularScheduleExtractor {
         // A struck clock or an exception can apply to another intact-looking row.
         if (copy.select("s,strike,del,[style]").any { it.tagName() in setOf("s", "strike", "del") ||
                 "line-through" in it.attr("style").lowercase(Locale.ROOT) }) return null
-        copy.select("[style]").filter { hiddenStyle.containsMatchIn(it.attr("style")) }.forEach { it.remove() }
+        ParishVisibility.removeFrom(copy)
 
         val body = copy.selectFirst("main,[role=main]") ?: copy.body()
         val labels = copy.select(headings).map { RegularScheduleText.normalized(it.text()) }

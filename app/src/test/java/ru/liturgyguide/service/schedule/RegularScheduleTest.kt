@@ -20,6 +20,42 @@ class RegularScheduleTest {
         RegularScheduleExtractor.extract(Jsoup.parse("<h1>$name</h1><h2>Расписание богослужений</h2>$rows", url),
             selected, site, url, now)
 
+    @Test fun invisibleRowsOrDedicationsCannotSupplyAWeeklyRule() {
+        val line = "По воскресеньям в 09:00 Литургия"
+        val visible = "<p>$line</p>"
+        assertNotNull(read(visible))
+        for (attr in listOf("class='d-none'", "class='hidden'", "class='sr-only'", "class='visually-hidden'", "inert",
+            "style='opacity:0'", "style='opacity: 0.00 !important;'", "style='OPACITY:0%'")) {
+            assertNull(attr, read("<div $attr>$visible</div>"))
+            assertNull(attr, read(visible, name = "<span $attr>${parish.name}</span>"))
+            assertNull(attr, read("<p>По воскресеньям <span $attr>в 09:00</span> Литургия</p>"))
+        }
+    }
+
+    @Test fun clippingOverflowHidesNeitherARuleNorItsExceptions() {
+        val line = "По воскресеньям в 09:00 Литургия"
+        val visible = "<p class='overflow-hidden'>$line</p>"
+        assertEquals(listOf(line), requireNotNull(read(visible)).excerpts)
+        for (note in listOf("Литургия отменена", "Кроме праздников", "Летом другое расписание")) {
+            assertNull(note, read("<p>$line</p><p class='overflow-hidden'>$note</p>"))
+        }
+        assertNull(read("<p>$line</p><h3 class='overflow-hidden'>Покровский храм</h3>"))
+        assertNull(read("<p>$line</p><del>Литургия в 08:00</del>"))
+    }
+
+    @Test fun theVisibleRuleSurvivesAHiddenDuplicateAndTheOriginalDocumentStaysIntact() {
+        val line = "По воскресеньям в 09:00 Литургия"
+        val mixed = "<h1>${parish.name}</h1><h2>Расписание богослужений</h2>" +
+            "<p class='d-none'>По субботам в 11:00 Литургия</p>" +
+            "<p class='field--label-hidden' style='opacity:0.65'>По воскресеньям " +
+            "<span style='opacity:0'>в 08:00</span>в 09:00 Литургия</p>"
+        val doc = Jsoup.parse(mixed, page)
+        val snapshot = requireNotNull(RegularScheduleExtractor.extract(doc, parish, site, page, now))
+        assertEquals(listOf(line), snapshot.excerpts)
+        assertTrue(doc.text().contains("08:00"))
+        assertTrue(doc.text().contains("11:00"))
+    }
+
     @Test fun weekdayParishCardKeepsExactEvidenceAndLeavesSaturdaysUnknown() {
         // The Prihod.ru card in Staraya Russa publishes these two standing rules with separate service times.
         val weekday = "Расписание богослужений (общее кратко):с понедельника по пятницу - 7.30. Исповедь 8.00. Литургия"

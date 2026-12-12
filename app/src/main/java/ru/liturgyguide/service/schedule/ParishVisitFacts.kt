@@ -24,17 +24,45 @@ internal data class ParishVisitFacts(
             val page = VisitPage()
             return if (documents.all { page.read(it) }) page.facts() else ParishVisitFacts()
         }
+
+        // The schedule link alone does not establish ownership. Use the same visibility
+        // and traversal limits, and withhold the usual times if a notice could be missed.
+        fun hasScheduleChange(document: Document): Boolean {
+            val page = VisitPage(noticesOnly = true)
+            return !page.read(document) || page.hasScheduleChange()
+        }
     }
 }
 
 private val ignoredTags = setOf("head", "script", "style", "noscript", "iframe", "template", "svg", "object",
     "canvas", "form", "nav", "aside", "footer", "dialog", "blockquote", "del", "s", "strike", "textarea")
 private val ignoredRoles = setOf("navigation", "complementary", "contentinfo", "dialog", "comment")
-private val ignoredBox = Regex("(?i)(?:^|[ _-])(?:comments?|commentlist|respond|widget|sidebar|hidden|d-none|sr-only|modal|advert|disqus)(?:$|[ _-])")
-// Drupal hides the field's label, not its contents. Strip only this exact class token.
-private val hiddenFieldLabel = Regex("(?:^| )field--?label-hidden(?= |$)")
-private val invisible = Regex("(?i)display *: *none|visibility *: *hidden|line-through|opacity *: *0 *(?:[;!]|$)")
+private val ignoredBox = Regex("(?i)(?:^|[ _-])(?:comments?|commentlist|respond|widget|sidebar|modal|advert|disqus)(?:$|[ _-])")
+// An unknown wrapper cannot claim the semantics of Drupal's exact field-label-hidden token.
+private val ambiguousField = Regex("""(?i)(?:^|\s)\S+-field--?label-hidden(?=\s|$)""")
 private val spaces = Regex("[\\s\\p{Z}]+")
+
+/** Explicit markers only. No scripts, external stylesheets or rendering required. */
+internal object ParishVisibility {
+    // A whole token matters. overflow-hidden only clips overflow and Drupal's
+    // field-label-hidden suppresses a label, not the contents of the field.
+    private val hiddenBox = Regex("""(?i)(?:^|\s)(?:hidden|d-none|sr-only|visually-hidden|element-hidden|element-invisible|screen-reader-text|screen-reader-only)(?=\s|$)""")
+    private val hiddenStyle = Regex("""(?i)display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|""" +
+        """(?:^|;)\s*opacity\s*:\s*[+-]?(?:0+(?:\.0*)?|\.0+)%?\s*(?:[;!]|$)""")
+
+    fun hidden(node: Element): Boolean {
+        if (node.hasAttr("hidden") || node.hasAttr("inert") ||
+            node.attr("aria-hidden").trim().equals("true", true) ||
+            hiddenStyle.containsMatchIn(node.attr("style")) || hiddenBox.containsMatchIn(node.id())) return true
+        return hiddenBox.containsMatchIn(node.attr("class"))
+    }
+
+    // Clean before reading text(): excluded descendants can supply all or part of a name or time.
+    fun removeFrom(document: Document) {
+        document.select("[hidden],[inert],[aria-hidden],[class],[id],[style]").filter(::hidden).forEach { it.remove() }
+    }
+}
+
 private val venue = Regex("(?iu)\\b(?:верхн|нижн|приписн|крестильн|больничн|соседн|друг|втор)[а-яё]* (?:храм|собор|церк|часовн)")
 private val otherBuilding = Regex("(?iu)\\b(?:храмы прихода|приписные церкви|храмы и часовни|молельная комната|в разных храмах)\\b")
 private val buildingName = Regex("(?iu)^(?:храм|собор|церковь|часовня) (?!открыт|работает|расположен|находится)")
@@ -49,6 +77,8 @@ private val visitTerms = Regex("(?iu)\\b(?:храм|собор|церк|вход
 private val historyOfFloors = Regex("(?iu)^краткая историческая справка:.*нижний храм.*верхний храм")
 private val serviceInHistory = Regex("(?iu)литурги|служб|служен|исповед|[0-9]{1,2}[:.][0-9]{2}|отмен|\\bвременно|по будням|по выходным|переход|час[аы]? работы")
 private val conflictingTime = Regex("(?iu)литурги[а-яё]*.{0,50}[0-9]|[0-9].{0,30}литурги|отмен|исключен|изменени[яе] в расписании")
+private val serviceSubject = Regex("(?iu)\\b(?:служб|богослуж|литурги|молеб|панихид|акафист|вечерн[яию]|утрен[яию]|всенощ|исповед|лити[яюи]|крестн[а-яё]* ход)")
+private val noChange = Regex("(?iu)\\b(?:не(?: будет| будут)? |без )(?:отмен|перенес|перенос)[а-яё]*\\b")
 private val qualifiedHours = Regex("(?iu)^(?:(?:режим|часы|время) работы (?:храма|собора|церкви)|(?:храм|собор|церковь) (?:открыт|работает))")
 private const val clock = "([0-9]{1,2})(?:[:.]([0-9]{2}))?"
 private val hoursPattern = Regex("(?iu)(?:храм открыт|собор открыт|церковь открыта|(?:режим|часы|время) работы храма:) " +
@@ -75,7 +105,7 @@ private fun russianPhone(value: String): String? {
     return "+7" + digits.drop(1)
 }
 
-private class VisitPage {
+private class VisitPage(private val noticesOnly: Boolean = false) {
     private val lines = mutableListOf<String>()
     private val names = mutableSetOf<String>()
     private val phones = mutableSetOf<String>()
@@ -87,7 +117,7 @@ private class VisitPage {
 
     // Keep inline emphasis and links together. Never join separate blocks or consult
     // invisible href text for a number. Bound traversal before doing any text matching.
-    fun read(node: Node, depth: Int = 0, inHistory: Boolean = false): Boolean {
+    fun read(node: Node, depth: Int = 0, inHistory: Boolean = false, inScheduleRow: Boolean = false): Boolean {
         if (++nodes > 12000 || depth > 48 || lines.size > 2000) return false
         if (node is TextNode) {
             val text = node.wholeText
@@ -100,26 +130,33 @@ private class VisitPage {
             val classes = node.attr("class")
             val style = node.attr("style")
             if (id.length > 1024 || classes.length > 1024 || style.length > 4096) return false
-            val boxClasses = classes.replace(spaces, " ").replace(hiddenFieldLabel, " ")
-            if (tag in ignoredTags || node.hasAttr("hidden") || node.hasAttr("inert") ||
-                node.attr("aria-hidden").equals("true", true) || node.attr("role").lowercase() in ignoredRoles ||
-                ignoredBox.containsMatchIn("$id $boxClasses".replace(spaces, " ")) ||
-                invisible.containsMatchIn(style.replace(spaces, " "))) return true
+            if (tag in ignoredTags || node.attr("role").lowercase() in ignoredRoles ||
+                ignoredBox.containsMatchIn("$id $classes".replace(spaces, " ")) || ambiguousField.containsMatchIn(classes) ||
+                ParishVisibility.hidden(node) || style.contains("line-through", ignoreCase = true)) return true
             val historyField = inHistory || (tag == "li" && node.childrenSize() == 2 &&
                 node.child(0).normalName() == "span" && node.child(0).text() == "Краткая историческая справка:" &&
                 node.child(1).normalName() == "span")
-            if (inHistory && tag == "br") {
+            if ((inHistory || noticesOnly) && tag == "br") {
                 row.append(' ')
                 return true
             }
-            val boundary = node.tag().isBlock || tag == "br" || tag == "td" || tag == "th"
-            if (boundary) finishLine()
-            if (tag == "a") {
+            val boundary = node.tag().isBlock || tag == "br" || tag == "td" || tag == "th" || tag == "tr"
+            // Only when looking for vetoes keep one table row together, regardless of
+            // cell order. Facts never cross a cell and notices never cross a row.
+            if (boundary) {
+                if (inScheduleRow) row.append(' ') else finishLine()
+            }
+            if (!noticesOnly && tag == "a") {
                 val href = node.attr("href").trim()
                 if (href.startsWith("tel:", true)) phoneLink = if (phoneLink != null) "" else russianPhone(href.drop(4)) ?: ""
             }
-            for (i in 0 until node.childNodeSize()) if (!read(node.childNode(i), depth + 1, historyField)) return false
-            if (boundary) finishLine()
+            val joinCells = inScheduleRow || noticesOnly && tag == "tr"
+            for (i in 0 until node.childNodeSize()) {
+                if (!read(node.childNode(i), depth + 1, historyField, joinCells)) return false
+            }
+            if (boundary) {
+                if (inScheduleRow) row.append(' ') else finishLine()
+            }
         }
         return true
     }
@@ -129,6 +166,7 @@ private class VisitPage {
         row.clear()
         if (line.isNotEmpty()) {
             lines += line
+            if (noticesOnly) return
             if (line.length <= 110 && buildingName.containsMatchIn(line)) names += line.lowercase()
             if (line.length <= 240) collectPhone(line)
         }
@@ -145,6 +183,14 @@ private class VisitPage {
         if (label !in confirmation) return
         val phone = russianPhone(line.substring(start))
         if (phone == null || phoneLink != null && phoneLink != phone) badPhone = true else phones += phone
+    }
+
+    fun hasScheduleChange(): Boolean {
+        finishLine()
+        // Do not join the page title to an unrelated cancellation (e.g. Sunday school).
+        return lines.any { line ->
+            serviceSubject.containsMatchIn(line) && ScheduleWeekdayTable.cancellation(line.replace(noChange, " "))
+        }
     }
 
     fun facts(): ParishVisitFacts {

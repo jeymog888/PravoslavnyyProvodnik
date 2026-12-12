@@ -154,6 +154,30 @@ class ParishVisitLookupTest {
         assertFalse(lookup("<h3>Никольский храм</h3>", "<h1>Добро пожаловать</h1>").hasFacts)
     }
 
+    @Test fun hiddenNamesCannotConfirmTheHomeOrItsUnnamedContactsPage() = runBlocking {
+        for (invisible in listOf("<div style='opacity:0'>$own</div>",
+            "<h1><span class='d-none'>Никольский храм</span></h1>",
+            "<h1><span class='visually-hidden'>Никольский храм</span></h1>",
+            "<h1><del>Никольский храм</del></h1>",
+            "<h1><span hidden>Никольский храм</span></h1>",
+            "<h1><span style='opacity:.0'>Никольский храм</span></h1>")) {
+            val pages = pages(site to "$invisible<p>$hours</p><a href='/contacts'>Контакты</a>",
+                contacts to "<h1>Контакты</h1><p>$phone</p>")
+            val report = requireNotNull(ParishVisitLookup(pages).find(parish, source))
+            assertFalse(invisible, report.hasFacts)
+        }
+    }
+
+    @Test fun aHiddenCaptionCannotCompeteWithTheVisibleContactLink() = runBlocking {
+        val pages = pages(site to "$own<a href='/fake'><span hidden>Контакты</span></a>" +
+            "<a href='/other' style='opacity:0'>Контакты</a>" +
+            "<a href='/contacts' style='opacity:0.9'>Контакты<span class='d-none'> школы</span></a>",
+            contacts to "<h1>Контакты</h1><p>$phone</p>")
+        val report = requireNotNull(ParishVisitLookup(pages).find(parish, source))
+        assertEquals(listOf(site, contacts), pages.calls)
+        assertEquals(VisitEvidence("+73452000011", contacts), report.phone)
+    }
+
     @Test fun genericSiteCannotVouchForAnotherUnnamedPage() = runBlocking {
         for (invisible in listOf("", "<div style='display: none'>$own</div>",
             "<h1 style='visibility:hidden'>Никольский храм</h1>", "<div class='d-none'>$own</div>")) {
@@ -165,6 +189,58 @@ class ParishVisitLookupTest {
             assertNull(invisible, report.phone)
             assertEquals(VisitEvidence(access, directions), report.access)
         }
+    }
+
+    @Test fun anUnnamedScheduleCanVetoTheUsualTimesButCannotSupplyVisitFacts() = runBlocking {
+        val doors = "Храм открыт ежедневно с 7:00 до 19:00"
+        val schedule = site + "schedule"
+        val home = "<h1 class='overflow-hidden'>Никольский храм</h1>" +
+            "<nav><a href='/schedule'>Расписание богослужений</a></nav>" +
+            "<li class='overflow-hidden'>Расписание богослужений (общее кратко):Литургия в будни в 7:30, " +
+            "в субботу и воскресенье в 8:00. $doors.</li>"
+        suspend fun lookup(notice: String): VisitEvidence? {
+            val pages = pages(site to home, schedule to "<h1>Расписание богослужений</h1>" +
+                "$notice<p>$hours</p><p>$phone</p><p>$access</p>")
+            val report = requireNotNull(ParishVisitLookup(pages).find(parish, source))
+            assertEquals(listOf(site, schedule), pages.calls)
+            assertEquals(VisitEvidence(doors, site), report.hours)
+            assertNull(report.phone)
+            assertNull(report.access)
+            assertFalse(report.closureNotice)
+            return report.usual
+        }
+        for (notice in listOf("<p>Перенесение мощей святителя Николая</p>", "<p hidden>Литургия отменена</p>",
+            "<div class='comments'>Литургии не будет</div>", "<p>Занятия в школе отменены</p>",
+            "<p>Отменены занятия в воскресной школе</p>", "<p>Литургия не отменена</p>",
+            "<p>Богослужения не будут отменены</p>", "<p>Литургия. Перенесение мощей святителя Николая</p>",
+            "<table><tr><td>Литургия</td></tr><tr><td>Отменена</td><td>Встреча в школе</td></tr></table>")) {
+            assertEquals(notice, VisitEvidence("В будни в 07:30, в выходные в 08:00", site), lookup(notice))
+        }
+        for (notice in listOf("<p>Литургия по будням отменена</p>", "<p>Литургии <strong>не будет</strong></p>",
+            "<p>Перенесение мощей святителя Николая. Начало службы перенесено</p>",
+            "<p class='overflow-hidden'>Литургия отменена</p>",
+            "<p>Все богослужения не состоятся</p>", "<p>Службы не будут совершаться</p>",
+            "<p>Перенесение мощей святителя Николая. Богослужения не состоятся</p>",
+            "<table><tr><td>Литургия</td><td>07:30</td><td>Отменена</td></tr></table>",
+            "<table><tr><td>Отменена</td><td>07:30</td><td><p>Литургия</p></td></tr></table>",
+            "<table><tr><td>Литургия</td><td>Отменена</td></tr></table>")) {
+            assertNull(notice, lookup(notice))
+        }
+    }
+
+    @Test fun anUnvisitedScheduleWithholdsOnlyTheUsualTimesWithinTheExistingBudget() = runBlocking {
+        val doors = "Храм открыт ежедневно с 7:00 до 19:00"
+        val profile = "<li>Расписание богослужений (общее кратко):Литургия в будни в 7:30, " +
+            "в субботу и воскресенье в 8:00. $doors.</li>"
+        val pages = pages(site to "$own$profile<nav>$nav<a href='/schedule'>Расписание богослужений</a></nav>",
+            contacts to "<h1>Контакты</h1><p>$phone</p>", directions to "<h1>Как добраться</h1><p>$access</p>")
+        val report = requireNotNull(ParishVisitLookup(pages).find(parish, source))
+        assertEquals(listOf(site, contacts, directions), pages.calls)
+        assertEquals(site + "schedule", report.links[VisitTopic.SCHEDULE])
+        assertEquals(VisitEvidence(doors, site), report.hours)
+        assertEquals(VisitEvidence("+73452000011", contacts), report.phone)
+        assertEquals(VisitEvidence(access, directions), report.access)
+        assertNull(report.usual)
     }
 
     @Test fun sharedSiteShowsNavigationWithoutImportingOneBuildingsContacts() = runBlocking {

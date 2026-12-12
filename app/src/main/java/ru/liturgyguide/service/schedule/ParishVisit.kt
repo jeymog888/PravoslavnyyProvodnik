@@ -79,9 +79,15 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         "святыни" to VisitTopic.SHRINES, "наши святыни" to VisitTopic.SHRINES,
         "первый раз в храме" to VisitTopic.FIRST_VISIT, "впервые в храме" to VisitTopic.FIRST_VISIT
     )
-    private val navigationExclusions = "script,style,noscript,template,iframe,form,[hidden],[inert],[aria-hidden=true]," +
-        ".comments,#comments,.comment,.reviews,.widget_recent_comments,[contenteditable=true],.d-none,.hidden,.sr-only"
-    private val hidden = Regex("""(?i)(display\s*:\s*none|visibility\s*:\s*hidden)""")
+    // These parsed documents belong only to this lookup. Read headings and captions after
+    // cleanup so that a hidden span inside a visible heading cannot vouch for a parish.
+    private fun clean(page: Document) {
+        ScheduleHtmlDiscussion.removeFrom(page)
+        page.select("script,style,noscript,template,iframe,form,del,s,strike,.comment,.reviews,.widget_recent_comments,[contenteditable=true]").remove()
+        page.select("[style]").filter { it.attr("style").contains("line-through", ignoreCase = true) }.forEach { it.remove() }
+        ParishVisibility.removeFrom(page)
+    }
+
     private val unsuitablePath = Regex("""(?i)(?:^|/)(?:logout|login|register|admin|wp-admin|subscribe|delete|feed)(?:[/.]|$)|\.(?:zip|pdf|apk|docx?|png|jpg|webp)$""")
 
     private fun link(base: String, raw: String): String? = runCatching {
@@ -99,8 +105,7 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
             val label = a.text()
             if (label.length !in 4..70) continue
             val topic = topicByCaption[ScheduleEntityIdentity.normalize(label)] ?: continue
-            if (a.closest(navigationExclusions) != null || ScheduleHtmlDiscussion.contains(a) ||
-                (a.parents() + a).any { hidden.containsMatchIn(it.attr("style")) } || a.hasAttr("download")) continue
+            if (a.hasAttr("download")) continue
             val href = link(page.location(), a.attr("href")) ?: continue
             choices.getOrPut(topic) { linkedSetOf() }.add(href)
         }
@@ -114,10 +119,7 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
 
     private enum class Match { OWN, GENERIC, FOREIGN }
     private fun scope(page: Document, parish: Parish): Match {
-        fun visibleHeadings(selector: String) = page.select(selector).asSequence()
-            .filter { heading -> heading.closest(navigationExclusions) == null && !ScheduleHtmlDiscussion.contains(heading) &&
-                (heading.parents() + heading).none { hidden.containsMatchIn(it.attr("style")) } }
-            .map { it.text() }.take(46).toList()
+        fun visibleHeadings(selector: String) = page.select(selector).take(46).map { it.text() }
         val headings = visibleHeadings("h1,h2,.site-title,[itemprop=legalName]")
         val sections = visibleHeadings("h3,h4,h5,h6,[role=heading]")
         if (headings.size > 45 || sections.size > 45) return Match.FOREIGN
@@ -159,10 +161,13 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         val root = page(source.url) ?: return@withContext null
         // An index can contain dozens of unrelated news headlines, dates and phone numbers.
         // Never mine those for contacts. Keep explicit closure/repair warnings as a veto.
-        val posts = root.select("article.type-post,article.news-preview")
+        val postSelector = "article.type-post,article.news-preview"
+        val newsIndex = root.select(postSelector).size >= 2 && root.selectFirst("h1.site-title,h1.logo") != null
+        clean(root)
         var warning = false
         var scheduleChange = false
-        if (posts.size >= 2 && root.selectFirst("h1.site-title,h1.logo") != null) {
+        if (newsIndex) {
+            val posts = root.select(postSelector)
             val alert = Regex("(?iu)закрыт|перекрыт|недоступ|ремонт|не работает|временно|режим работы|часы работы")
             warning = posts.any { alert.containsMatchIn(it.text()) }
             // A cancellation can invalidate a weekday rule without closing the building.
@@ -180,12 +185,21 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         // At most the requested page and two labelled visitor pages, never recursive.
         val next = listOf(VisitTopic.CONTACTS, VisitTopic.DIRECTIONS, VisitTopic.ACCESS, VisitTopic.SCHEDULE)
             .mapNotNull { topics[it] }.distinct().take(2)
+        // Keep the existing visit budget and the contact/directions pages. If the
+        // timetable falls outside the budget, its exceptions remain unchecked.
+        val uncheckedSchedule = topics[VisitTopic.SCHEDULE]?.let { it !in next } == true
         for (url in next) {
             val doc = page(url)
             if (doc == null) { incomplete = true; continue }
+            clean(doc)
             when (scope(doc, parish)) {
                 Match.FOREIGN -> { incomplete = true; foreign += url; continue }
-                Match.GENERIC -> if (first != Match.OWN || url == topics[VisitTopic.SCHEDULE]) continue
+                Match.GENERIC -> if (url == topics[VisitTopic.SCHEDULE]) {
+                    // This linked page may contradict the weekly rule, but cannot establish
+                    // any fact about the building, including closure or new service times.
+                    if (ParishVisitFacts.hasScheduleChange(doc)) scheduleChange = true
+                    continue
+                } else if (first != Match.OWN) continue
                 Match.OWN -> Unit
             }
             pages += doc
@@ -201,6 +215,6 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         VisitReport(topics.filterValues { it !in foreign }, evidence { it.hours }.takeUnless { warning },
             evidence { it.entrance }.takeUnless { warning }, evidence { it.access }.takeUnless { warning },
             evidence { it.schedulePhone }, incomplete || warning, closureNotice = warning,
-            usual = evidence { it.usual }.takeUnless { warning || incomplete || scheduleChange })
+            usual = evidence { it.usual }.takeUnless { warning || incomplete || scheduleChange || uncheckedSchedule })
     }
 }
