@@ -17,7 +17,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.liturgyguide.di.AppContainer
 import ru.liturgyguide.model.Parish
+import ru.liturgyguide.model.ServiceBookKey
 import ru.liturgyguide.service.*
+import ru.liturgyguide.service.book.BookReadingPosition
+import ru.liturgyguide.service.book.BookReadingStore
+import ru.liturgyguide.service.book.BookText
 import ru.liturgyguide.service.schedule.*
 import java.time.Clock
 import java.time.Instant
@@ -39,6 +43,97 @@ class DisplayAndOverviewTest {
 
     @After fun removeTestPreferences() {
         context.deleteSharedPreferences(testFile)
+        context.deleteSharedPreferences(testFile + "_book")
+    }
+
+    @Test fun guestStartupIgnoresWrongLastBookTypeWithoutRewritingBookmarks() =
+        checkDamagedLastBook(selectParish = false)
+
+    @Test fun parishStartupIgnoresWrongLastBookTypeWithoutRewritingBookmarks() =
+        checkDamagedLastBook(selectParish = true)
+
+    private fun checkDamagedLastBook(selectParish: Boolean) {
+        val books = context.getSharedPreferences(testFile + "_book", Context.MODE_PRIVATE)
+        val isolated = object : ContextWrapper(compose.activity) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                if (name == "service_book_reading") books else preferences
+        }
+        val container = AppContainer(isolated, scheduleOverride = OfflineInternetSchedules)
+        val parishId = container.parishes.getOrThrow().directory.defaultChurchId
+        val owner = if (selectParish) parishId else null
+        if (selectParish) check(preferences.edit().putString("church_id", parishId).commit())
+        val store = BookReadingStore(books)
+        val position = BookReadingPosition(ServiceBookKey(date.toString()), "a".repeat(64), owner, "text", "chapter")
+        val neighbor = position.copy(parishId = if (selectParish) null else parishId, fraction = .4f)
+        check(store.save(position))
+        check(store.save(neighbor))
+        check(books.edit().putInt("last:" + BookText.sha256(owner.orEmpty()), 42).commit())
+        val before = books.all
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides isolated) {
+                AppNavigation(container, Clock.fixed(fetched, ZoneOffset.UTC))
+            }
+        }
+        compose.onNodeWithTag("open_settings").assertIsDisplayed()
+        assertNull(store.last(owner))
+        assertEquals(position, store.positionFor(position.key, owner))
+        assertEquals(neighbor, store.last(neighbor.parishId))
+        assertEquals(before, books.all)
+    }
+
+    @Test fun preparationOpensTheSameParishOnTomorrowsDateOnlyOnce() {
+        val isolated = object : ContextWrapper(compose.activity) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
+        }
+        val container = AppContainer(isolated, scheduleOverride = OfflineInternetSchedules)
+        val parishId = container.parishes.getOrThrow().directory.defaultChurchId
+        check(preferences.edit().putString("church_id", parishId).commit())
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides isolated) {
+                AppNavigation(container, Clock.fixed(Instant.parse("2026-12-12T06:00:00Z"), ZoneOffset.UTC))
+            }
+        }
+        fun tapHome(tag: String) {
+            compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).performClick()
+        }
+        tapHome("today_day_tomorrow")
+        tapHome("visit_preview")
+        compose.onNodeWithTag("visit_prepare").performScrollTo().performClick()
+        compose.onNodeWithTag("visit_church").performScrollTo().performClick()
+        compose.onNodeWithTag("visit_sheet").assertDoesNotExist()
+        compose.onNodeWithTag("schedule_tomorrow").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("schedule_today").performClick().assertIsSelected()
+        compose.onNodeWithTag("schedule_tomorrow").assertIsNotSelected()
+        assertEquals(parishId, preferences.getString("church_id", null))
+    }
+
+    @Test fun startupReadsOneHundredPersonalStartsOnlyOnce() {
+        val rows = List(100) { UserServiceStart(parish.id, date.plusDays(it.toLong()).toString(), "09:30") }
+        check(preferences.edit().putString(UserServiceStartStore.RECORDS_KEY, UserServiceStartCodec.encode(rows)).commit())
+        val before = preferences.all
+        var reads = 0
+        val counted = object : SharedPreferences by preferences {
+            override fun getString(key: String?, defValue: String?): String? {
+                if (key == UserServiceStartStore.RECORDS_KEY) reads++
+                return preferences.getString(key, defValue)
+            }
+        }
+        val isolated = object : ContextWrapper(compose.activity) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = counted
+        }
+        val container = AppContainer(isolated, scheduleOverride = OfflineInternetSchedules)
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides isolated) {
+                AppNavigation(container, Clock.fixed(fetched, ZoneOffset.UTC))
+            }
+        }
+        compose.onNodeWithTag("open_settings").assertIsDisplayed()
+        assertEquals(1, reads)
+        assertEquals(before, preferences.all)
     }
 
     @Test fun wrongTypesFallBackIndependentlyAndNeverRepairStorageOnRead() {

@@ -239,8 +239,11 @@ sealed interface BookReadingLookup {
 
 /** Separate from the published 0.5-0.7 playback formats: old bookmarks remain recoverable. */
 class BookReadingStore(private val preferences: SharedPreferences) {
-    fun last(parishId: String?): BookReadingPosition? =
-        BookReadingCodec.decode(preferences.getString(lastKey(parishId), null))?.takeIf { it.parishId == parishId }
+    /** A damaged home-screen shortcut must neither block startup nor reset any book's position. */
+    fun last(parishId: String?): BookReadingPosition? {
+        val raw = try { preferences.getString(lastKey(parishId), null) } catch (_: ClassCastException) { return null }
+        return BookReadingCodec.decode(raw)?.takeIf { it.parishId == parishId }
+    }
 
     /** The selected date has its own accepted edition, even after reading another service. */
     fun positionFor(key: ServiceBookKey, parishId: String?): BookReadingPosition? =

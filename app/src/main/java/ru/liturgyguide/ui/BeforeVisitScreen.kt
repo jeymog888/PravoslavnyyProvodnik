@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,7 +43,7 @@ internal data class VisitPlan(
 ) {
     // Keep only the identity of the offered occurrence across recreation. A refreshed
     // timetable may confirm it again, but must never substitute another liturgy.
-    fun identity(day: LocalDate) = arrayListOf(day.toString(), parishIdentity, sourceUrl,
+    fun identity(day: LocalDate) = listOf(day.toString(), parishIdentity, sourceUrl,
         service.date, service.time, service.title, service.kind, kind.name, startsAt.toString())
 }
 
@@ -148,8 +149,9 @@ private fun PublishedVisitLink(book: VisitPlan, churchName: String?, onOpen: () 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: String?,
-    onClose: () -> Unit, onFindChurch: () -> Unit, onPublished: ((ParishService) -> Unit)?) {
+internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: String?, scheduleDay: LocalDate,
+    onClose: () -> Unit, onFindChurch: () -> Unit, onVisitSchedule: () -> Unit,
+    onPublished: ((ParishService) -> Unit)?) {
     var kind by rememberSaveable { mutableStateOf(initial) }
     var page by rememberSaveable { mutableStateOf(VisitPage.INTRO) }
     val reading = BeforeVisit.reading(kind)
@@ -244,7 +246,9 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                     VisitPage.PREPARE -> {
                         TempleOrientation()
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text("Перед выходом сверьте время с храмом. Можно прийти чуть раньше и осмотреться.",
+                        Text(if (churchName != null && (book == null || onPublished == null))
+                            "Можно прийти чуть раньше, чтобы спокойно осмотреться."
+                        else "Перед выходом сверьте время с храмом. Можно прийти чуть раньше и осмотреться.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (book != null && onPublished != null) {
                             Text(book.service.title, style = MaterialTheme.typography.titleSmall)
@@ -253,6 +257,23 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                         } else if (churchName == null) {
                             TextButton(onClick = onFindChurch, modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = 48.dp).testTag("visit_find")) { Text("Найти храм и расписание") }
+                        } else {
+                            Surface(onClick = onVisitSchedule, shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                                    .testTag("visit_church").semantics { role = Role.Button }) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.CalendarMonth, null)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Сверить время на " + scheduleDay.format(readingDateFormat),
+                                            style = MaterialTheme.typography.titleSmall)
+                                        Text(churchName, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+                                }
+                            }
                         }
                     }
                     VisitPage.WALK -> Unit

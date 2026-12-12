@@ -48,7 +48,8 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
     onReadFromClue: ((LocalDate, WorshipKind, Boolean, ReadingClue) -> Unit)? = null,
     onSaveReading: ((LocalDate, PersonalReading?) -> Boolean)? = null,
     onToggleDark: (() -> Unit)? = null,
-    visitNow: () -> Instant = { now }) {
+    visitNow: () -> Instant = { now },
+    onVisitSchedule: ((LocalDate) -> Unit)? = null) {
     val zone = remember(church?.timezone) {
         runCatching { ZoneId.of(church?.timezone ?: ZoneId.systemDefault().id) }.getOrDefault(ZoneId.of("Europe/Moscow"))
     }
@@ -103,7 +104,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
     val latestVisit by rememberUpdatedState(visit)
     val latestVisitOwner by rememberUpdatedState(owner)
     var visitStart by rememberSaveable(owner) { mutableStateOf<WorshipKind?>(null) }
-    var visitAnchor by rememberSaveable(owner) { mutableStateOf<ArrayList<String>?>(null) }
+    var visitAnchor by rememberSaveable(owner) { mutableStateOf<List<String>?>(null) }
     fun closeVisit() {
         visitStart = null
         visitAnchor = null
@@ -394,8 +395,16 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
         // A preview opened without a date stays an example. A cancelled or replaced
         // occurrence loses its link even when the new service has the same name.
         val displayed = visit?.takeIf { it.identity(date) == visitAnchor }
-        VisitSheet(initial, displayed, church?.shortName?.ifBlank { church.name }, onClose = ::closeVisit,
+        // Today's next published visit can already fall on another day.
+        val scheduleDay = displayed?.service?.date?.let(LocalDate::parse) ?: date
+        VisitSheet(initial, displayed, church?.shortName?.ifBlank { church.name }, scheduleDay, onClose = ::closeVisit,
             onFindChurch = { closeVisit(); onFindChurch() },
+            onVisitSchedule = {
+                if (church != null && latestVisitOwner == owner && onSourceSearchInteraction()) {
+                    closeVisit()
+                    if (onVisitSchedule != null) onVisitSchedule(scheduleDay) else onChurchDetails()
+                }
+            },
             onPublished = onOpenService?.let { openPublished ->
                 { service ->
                     if (displayed != null && displayed.service == service && latestVisit == displayed &&

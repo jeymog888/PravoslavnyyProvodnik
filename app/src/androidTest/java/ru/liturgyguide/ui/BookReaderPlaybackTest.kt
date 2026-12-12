@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -41,6 +42,12 @@ class BookReaderPlaybackTest {
     private val mounted = mutableStateOf(true)
     private val parishId = "playback-test-parish"
     private val book = fixtureBook()
+    // Non-observable inputs let the next composition open a different route without first
+    // resetting the old composition's state. This exercises the Saver's own owner checks.
+    private var activeBook = book
+    private var activeParish = parishId
+    private var bookSession = 0
+    private var activeJourney: BookJourneyContext? = null
 
     @After fun clean() {
         // A failed assertion must not leave autoplay running when automatic time resumes.
@@ -189,6 +196,131 @@ class BookReaderPlaybackTest {
         assertEquals(BookReadingMode.ORIGINAL, saved().mode)
     }
 
+    @Test fun recreationKeepsThePausedLineAfterManualScrolling() {
+        val restoration = launch(height = 480.dp)
+        val (pause, top) = pauseAndScrollAway()
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+        assertPaused()
+        assertEquals("opening", saved().chapterId)
+        compose.onNodeWithTag("book_order").performClick()
+        settle()
+        compose.onNodeWithTag("book_order_pause_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        settle()
+        assertPaused()
+        assertEquals(pause.blockId, saved().blockId)
+        assertEquals(pause.fraction, saved().fraction, .001f)
+        assertTrue(abs((top - paragraphTop()).value) <= 2f)
+        advance(1_500)
+        assertEquals(pause.fraction, saved().fraction, .001f)
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+        compose.onNodeWithTag("book_content").performScrollToIndex(0)
+        settle()
+        assertNoPauseReturn()
+    }
+
+    @Test fun openingAnotherLiturgyUsingTheSameTextKeepsTheBookmarkButDropsThePause() = checkPauseIsolation {
+        bookSession++
+    }
+
+    @Test fun recreationRejectsAPauseFromAnotherParish() = checkPauseIsolation {
+        activeParish = "other-parish"
+    }
+
+    @Test fun recreationRejectsAPauseFromAnotherEditionWithTheSameBlocks() = checkPauseIsolation {
+        val changed = book.copy(chapters = book.chapters.map { chapter ->
+            if (chapter.id != "reading") chapter else chapter.copy(blocks = chapter.blocks.map {
+                it.copy(original = it.original + " Аминь.")
+            })
+        })
+        activeBook = changed.copy(contentHash = ServiceBookIntegrity.contentHash(changed))
+        assertNotEquals(book.contentHash, activeBook.contentHash)
+        assertTrue(store.save(saved().copy(contentHash = activeBook.contentHash)))
+    }
+
+    @Test fun recreationRejectsAPauseFromAnotherServiceWithTheSameBook() = checkPauseIsolation {
+        activeJourney = requireNotNull(BookJourneyContext(parishId, book.key.date, "08:00", "Литургия. Панихида",
+            listOf(book.key), schemaVersion = 2, partSet = BookPartSetKind.PARTIAL_PUBLISHED_TEXT)
+            .validatedFor(book.key, parishId))
+    }
+
+    @Test fun changingLanguageClearsThePauseEvenAfterRecreation() {
+        val restoration = launch(height = 480.dp)
+        pauseAndScrollAway()
+        selectMode(BookReadingMode.ORIGINAL, BookReadingMode.RUSSIAN)
+        settle()
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+        assertEquals(BookReadingMode.RUSSIAN, saved().mode)
+        assertNoPauseReturn()
+    }
+
+    private fun pauseAndScrollAway(): Pair<BookReadingPosition, Dp> {
+        compose.mainClock.autoAdvance = false
+        play()
+        advance(2_000)
+        compose.onNodeWithTag("book_play").performClick()
+        advance(700)
+        assertPaused()
+        val pause = saved()
+        val top = paragraphTop()
+        compose.onNodeWithTag("book_content").performScrollToIndex(0)
+        advance(700)
+        assertEquals("opening", saved().chapterId)
+        compose.mainClock.autoAdvance = true
+        return pause to top
+    }
+
+    private fun checkPauseIsolation(changeRoute: () -> Unit) {
+        val restoration = launch(height = 480.dp)
+        pauseAndScrollAway()
+        compose.runOnIdle(changeRoute)
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+        compose.onNodeWithTag("book_chapter", useUnmergedTree = true).assertTextEquals("Начало")
+        val opening = requireNotNull(store.last(activeParish))
+        assertEquals("opening", opening.chapterId)
+        assertEquals(activeBook.contentHash, opening.contentHash)
+        assertEquals(activeJourney, opening.journeyContext)
+        assertNoPauseReturn()
+    }
+
+    private fun assertNoPauseReturn() {
+        assertPaused()
+        compose.onNodeWithTag("book_pause_return").assertDoesNotExist()
+        compose.onNodeWithTag("book_order").performClick()
+        settle()
+        compose.onNodeWithTag("book_order_list").assertIsDisplayed()
+        compose.onNodeWithTag("book_order_pause_return").assertDoesNotExist()
+    }
+
+    @Test fun shortWindowOffersBothReturnPointsAfterAJumpAndPause() {
+        launch(height = 360.dp, mode = BookReadingMode.RUSSIAN, clue = ReadingClue.CHERUBIC)
+        val prior = saved()
+        compose.onNodeWithTag("book_clue_open").performClick()
+        settle()
+        assertEquals("cherubic-opening", saved().blockId)
+        compose.mainClock.autoAdvance = false
+        play()
+        advance(500)
+        compose.onNodeWithTag("book_play").performClick()
+        advance(700)
+        val pause = saved()
+        compose.onNodeWithTag("book_content").performScrollToIndex(0)
+        advance(700)
+        assertNotEquals(pause.blockId, saved().blockId)
+        compose.onNodeWithTag("book_order").performClick()
+        advance(700)
+        compose.onNodeWithTag("book_order_pause_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("book_order_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        advance(750)
+        assertPaused()
+        assertEquals(prior.blockId, saved().blockId)
+        assertEquals(prior.mode, saved().mode)
+        assertEquals(prior.fraction, saved().fraction, .001f)
+    }
+
     private fun assertTempo(rate: Int) {
         compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Остановить прокрутку")
         compose.onNodeWithTag("book_content").assertIsDisplayed().assertHeightIsAtLeast(80.dp)
@@ -332,21 +464,24 @@ class BookReaderPlaybackTest {
 
     private fun launch(mode: BookReadingMode = BookReadingMode.ORIGINAL, chapterId: String = "reading",
         blockId: String = "long-prayer", fraction: Float = .2f, dark: Boolean = false,
-        height: Dp? = null, fontScale: Float? = null, rate: Int = 180, clue: ReadingClue? = null) {
+        height: Dp? = null, fontScale: Float? = null, rate: Int = 180, clue: ReadingClue? = null): StateRestorationTester {
         assertTrue(store.save(BookReadingPosition(book.key, book.contentHash, parishId, blockId, chapterId,
             fraction = fraction, mode = mode, wordsPerMinute = rate, showAltar = false)))
-        compose.setContent {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides (fontScale?.let { Density(density.density, it) } ?: density)) {
                 GuideTheme(dark) {
                     if (mounted.value) Box(if (height == null) Modifier else Modifier.size(320.dp, height)) {
-                        BookReaderScreen(book, parishId, store, 0, onBack = {}, onOpenUrl = {},
-                            onChooseVersion = {}, onSettings = {}, readingClue = clue)
+                        BookReaderScreen(activeBook, activeParish, store, 0, onBack = {}, onOpenUrl = {},
+                            onChooseVersion = {}, onSettings = {}, readingClue = clue, journeyContext = activeJourney,
+                            bookSession = bookSession)
                     }
                 }
             }
         }
         settle()
+        return restoration
     }
 
     private fun play() {

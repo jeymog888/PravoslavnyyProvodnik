@@ -55,6 +55,32 @@ class NoviceGuidanceFlowTest {
         compose.onNodeWithTag("guest_recognize").assertIsDisplayed().performClick()
     }
 
+    @Test fun chalicePromptsSeparateWhatISeeFromWhatIHear() {
+        start(compact = true)
+        launch()
+        tap("observe_CUP")
+        compose.onNodeWithTag("observe_WAIT_CUP").performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertTextContains("Какие слова можно услышать?")
+        compose.onNodeWithTag("reading_help_unsure").performScrollTo().assertHeightIsAtLeast(48.dp)
+            .assertTextContains("На что посмотреть?")
+        tap("observe_WAIT_CUP")
+        compose.onNodeWithTag("observed_COMMUNION").performScrollTo()
+            .assertTextContains("Со страхом Божиим", substring = true)
+        tap("observed_COMMUNION")
+        compose.onNodeWithTag("observed_moment").assertTextEquals("Причащение")
+        assertNull(opened)
+        tap("reading_help_back")
+        tap("reading_help_back")
+        tap("reading_help_unsure")
+        compose.onNodeWithTag("compare_COMMUNION").performScrollTo()
+            .assertTextContains("по одному", substring = true)
+        tap("compare_GREAT_ENTRANCE")
+        compose.onNodeWithTag("observed_moment").assertTextEquals("Великий вход")
+        assertNull(opened)
+        tap("reading_help_open")
+        assertEquals(ReadingClue.GREAT_ENTRANCE, opened)
+    }
+
     @Test fun aChaliceNeedsContextAndAnUncertainVisitorCanWait() {
         start()
         launch()

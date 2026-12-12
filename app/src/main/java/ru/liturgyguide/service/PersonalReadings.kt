@@ -48,24 +48,37 @@ class PersonalReadings(private val preferences: SharedPreferences) {
         rows
     }.getOrNull()
 
-    fun all(): List<PersonalReading> {
-        val legacy = starts.records().map { PersonalReading(it.parishId, it.date, WorshipKind.LITURGY, it.time) }
-        return (legacy + extras().orEmpty()).distinctBy { it.parishId to it.date }
+    /** Both the timer and the guidance must see the same saved choices. Timed liturgies take precedence. */
+    internal data class Snapshot(val starts: List<UserServiceStart>, val readings: List<PersonalReading>)
+
+    private fun snapshot(timed: List<UserServiceStart>, others: List<PersonalReading>): Snapshot {
+        val legacy = timed.map { PersonalReading(it.parishId, it.date, WorshipKind.LITURGY, it.time) }
+        return Snapshot(timed, (legacy + others).distinctBy { it.parishId to it.date })
     }
 
-    fun replace(parish: Parish, date: LocalDate, selection: PersonalReading?): Boolean = synchronized(preferences) {
-        if (selection != null && (!selection.validFor(parish) || selection.date != date.toString())) return false
-        val remaining = extras()?.filterNot { it.parishId == parish.id && it.date == date.toString() } ?: return false
+    internal fun snapshot(): Snapshot = synchronized(preferences) { snapshot(starts.records(), extras().orEmpty()) }
+
+    fun all(): List<PersonalReading> = snapshot().readings
+
+    fun replace(parish: Parish, date: LocalDate, selection: PersonalReading?): Boolean =
+        replaceAndSnapshot(parish, date, selection) != null
+
+    /** Reuse the validated rows only after a successful two-key commit. */
+    internal fun replaceAndSnapshot(parish: Parish, date: LocalDate, selection: PersonalReading?): Snapshot? = synchronized(preferences) {
+        if (selection != null && (!selection.validFor(parish) || selection.date != date.toString())) return null
+        val remaining = extras()?.filterNot { it.parishId == parish.id && it.date == date.toString() } ?: return null
         val timed = starts.records().filterNot { it.parishId == parish.id && it.date == date.toString() }
         val timer = selection?.takeIf { it.kind == WorshipKind.LITURGY && it.time != null }?.let {
             UserServiceStart(it.parishId, it.date, requireNotNull(it.time))
         }
         val others = if (selection != null && timer == null) remaining + selection else remaining
-        if (others.size > UserServiceStartCodec.MAX_RECORDS) return false
+        if (others.size > UserServiceStartCodec.MAX_RECORDS) return null
         val json = gson.toJson(others)
-        if (json.length > UserServiceStartCodec.MAX_JSON_CHARS) return false
-        val values = runCatching { UserServiceStartCodec.encode(timed + listOfNotNull(timer)) }.getOrNull() ?: return false
-        SinglePreferenceCommit.write(preferences, mapOf(KEY to json, UserServiceStartStore.RECORDS_KEY to values))
+        if (json.length > UserServiceStartCodec.MAX_JSON_CHARS) return null
+        val updated = timed + listOfNotNull(timer)
+        val values = runCatching { UserServiceStartCodec.encode(updated) }.getOrNull() ?: return null
+        if (!SinglePreferenceCommit.write(preferences, mapOf(KEY to json, UserServiceStartStore.RECORDS_KEY to values))) return null
+        snapshot(updated, others)
     }
 
     private companion object { const val KEY = "personal_reading_choices_v1" }

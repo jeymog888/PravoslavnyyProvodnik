@@ -17,10 +17,13 @@ enum class ServiceStartSource { PUBLISHED, USER }
 
 /** Parsing is shared by published and personal starts. Ambiguous local times are not guessed. */
 internal object ScheduleTime {
-    fun date(value: String): LocalDate? = if (Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(value))
+    private val datePattern = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+    private val minutePattern = Regex("[0-9]{2}:[0-9]{2}")
+
+    fun date(value: String): LocalDate? = if (datePattern.matches(value))
         runCatching { LocalDate.parse(value).takeIf { it.year in 1..9999 } }.getOrNull() else null
 
-    fun manualTime(value: String): LocalTime? = if (Regex("[0-9]{2}:[0-9]{2}").matches(value))
+    fun manualTime(value: String): LocalTime? = if (minutePattern.matches(value))
         runCatching { LocalTime.parse(value) }.getOrNull() else null
 
     // Published data keeps ParishRepository's ISO LocalTime contract, including seconds.

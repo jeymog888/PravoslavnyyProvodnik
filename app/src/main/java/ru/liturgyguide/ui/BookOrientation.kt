@@ -60,7 +60,7 @@ internal val templeSights = listOf(
     TempleSight(ReadingClue.GREAT_ENTRANCE, "Несут Чашу и называют имена", Icons.AutoMirrored.Filled.DirectionsWalk),
     TempleSight(ReadingClue.MATINS_GOSPEL, "После чтения люди целуют книгу", Icons.Default.AutoStories),
     TempleSight(ReadingClue.SIX_PSALMS, "Стало темнее, один человек долго читает в тишине", Icons.Default.DarkMode),
-    TempleSight(ReadingClue.GOSPEL, "После чтения и пения читают из большой книги", Icons.Default.AutoStories),
+    TempleSight(ReadingClue.GOSPEL, "Пели «Аллилуия», теперь читают из большой книги", Icons.Default.AutoStories),
     TempleSight(ReadingClue.LITTLE_ENTRANCE, "Закрытую книгу поднимают у центральных дверей", Icons.AutoMirrored.Filled.MenuBook)
 )
 

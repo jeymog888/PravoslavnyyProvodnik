@@ -51,6 +51,7 @@ internal fun ReadingHelpSheet(
     val page = trail.last()
     var scenes by rememberSaveable { mutableStateOf(arrayListOf(TempleScene.START)) }
     val scene = scenes.last()
+    val chalice = scene == TempleScene.CUP || scene == TempleScene.WAIT_CUP
     var expanded by rememberSaveable { mutableStateOf(false) }
     // Trying a phrase must not collapse the long list or scroll it back to the top.
     var otherWords by rememberSaveable { mutableStateOf(false) }
@@ -172,7 +173,8 @@ internal fun ReadingHelpSheet(
             else -> "Что больше похоже?"
         }
         HelpPage.UNSURE -> when (scene) {
-            TempleScene.CUP, TempleScene.WAIT_CUP, TempleScene.GOSPEL_BOOK, TempleScene.PRAYER, TempleScene.MORNING ->
+            TempleScene.CUP, TempleScene.WAIT_CUP -> "Что вы видите?"
+            TempleScene.GOSPEL_BOOK, TempleScene.PRAYER, TempleScene.MORNING ->
                 "На что обратить внимание?"
             else -> "Что вы заметили?"
         }
@@ -234,10 +236,15 @@ internal fun ReadingHelpSheet(
                         } else scene.hint?.let { ServiceText(it, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ObservationRows(TempleObservations.choices(scene, likely), ::observe,
+                            showIcons = scene == TempleScene.CUP && LocalDensity.current.fontScale < 1.3f,
                             objects = scene == TempleScene.PROCESSION)
                         TextButton(onClick = { go(HelpPage.UNSURE) }, modifier = Modifier.fillMaxWidth()
                             .heightIn(min = 48.dp).testTag("reading_help_unsure")) {
-                            Text(if (scene == TempleScene.READER) "Не разбираю слов" else "Не знаю. На что обратить внимание?")
+                            if (chalice) {
+                                Icon(Icons.Default.Visibility, null, Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("На что посмотреть?")
+                            } else Text(if (scene == TempleScene.READER) "Не разбираю слов" else "Не знаю. На что обратить внимание?")
                         }
                     }
                     HelpPage.UNSURE -> {
@@ -249,19 +256,22 @@ internal fun ReadingHelpSheet(
                             else -> emptyList()
                         }
                         if (compare.isNotEmpty()) {
-                            Text("Можно немного подождать. Если заметите один из этих признаков, выберите его.")
+                            if (!chalice) Text("Можно немного подождать. Если заметите один из этих признаков, выберите его.")
                             compare.forEach { possible ->
-                                val service = ServiceReadingSuggestions.recognize(possible, date, localNow.toLocalTime()).firstOrNull()
-                                val moment = service?.let { ServiceMoments.forService(it.kind).find { part -> part.clue == possible } }
                                 val prompt = when (possible) {
+                                    ReadingClue.GREAT_ENTRANCE -> "Он выходит сбоку и идёт к центральным дверям."
+                                    ReadingClue.COMMUNION -> "Священник стоит на месте. К нему подходят по одному."
                                     ReadingClue.THIRD_PSALM -> "Тихо читает один человек. Дальше можно услышать «Вонми молению моему»."
                                     ReadingClue.SIXTH_PSALM -> "Тихо читает один человек. Дальше звучит «И в силе Твоей суди ми»."
                                     ReadingClue.OPENING -> "Вместо долгого чтения слышны короткие просьбы. На каждую хор отвечает «Господи, помилуй»."
                                     ReadingClue.LORDS_PRAYER -> "Если после молитвы из алтаря вынесут Чашу, возможно, начинается Причащение."
                                     ReadingClue.VESPERS_PRAYER -> "Если в храме станет темнее и один человек начнёт долго читать, возможно, за вечерней следует утреня."
-                                    else -> moment?.cue
+                                    else -> ServiceReadingSuggestions.recognize(possible, date, localNow.toLocalTime())
+                                        .firstOrNull()?.let { ServiceMoments.forService(it.kind).find { part -> part.clue == possible }?.cue }
                                 }
-                                if (prompt != null) ArrivalAction(possible.label, Icons.Default.Hearing, {
+                                val sight = if (chalice) templeSights.firstOrNull { it.clue == possible } else null
+                                val label = if (possible == ReadingClue.GREAT_ENTRANCE) "Священник несёт Чашу" else possible.label
+                                if (prompt != null) ArrivalAction(label, sight?.icon ?: Icons.Default.Hearing, {
                                     clue = possible
                                     go(HelpPage.ANSWER)
                                 }, Modifier.testTag("compare_${possible.name}"), subtitle = prompt)
@@ -473,6 +483,7 @@ private fun ObservationRows(answers: List<TempleAnswer>, onChoose: (TempleAnswer
                         }
                         if (showIcons) when (item.next) {
                             TempleScene.CUP -> GuideGlyph(GuideSign.CUP)
+                            TempleScene.WAIT_CUP -> Icon(Icons.Default.Hearing, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
                             TempleScene.VOICE, TempleScene.GOSPEL_BOOK, TempleScene.CARRIED_BOOK -> GuideGlyph(GuideSign.BOOK)
                             TempleScene.SONG -> GuideGlyph(GuideSign.SONG)
                             TempleScene.STILL, TempleScene.READER -> GuideGlyph(GuideSign.FLAME)

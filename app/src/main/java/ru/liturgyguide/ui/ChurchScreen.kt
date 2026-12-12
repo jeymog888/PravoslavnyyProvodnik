@@ -75,7 +75,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     onReadFromClue: ((LocalDate, WorshipKind, Boolean, ReadingClue) -> Unit)? = null,
     onSaveReading: ((LocalDate, PersonalReading?) -> Boolean)? = null,
     onReadChoice: ((LocalDate, WorshipKind, Boolean) -> Unit)? = null,
-    contactCard: Parish? = null, visitTransport: ScheduleTransport? = null) {
+    contactCard: Parish? = null, visitTransport: ScheduleTransport? = null,
+    requestedVisitDay: LocalDate? = null, onVisitDayShown: () -> Unit = {}) {
     val church = churches.firstOrNull { it.id == selectedId }
     var picker by rememberSaveable { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -221,7 +222,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
         if (!onSourceSearchInteraction()) return
         if (onDiscover != null) onDiscover() else picker = true
     }
-    val date = selectedDay?.let(LocalDate::parse) ?: currentDate.plusDays(dayOffset.toLong())
+    val date = requestedVisitDay ?: selectedDay?.let(LocalDate::parse) ?: currentDate.plusDays(dayOffset.toLong())
     val ownState = internetSchedule?.takeIf { it.parishId == church?.id }
     val arrival = church?.let { arrivalSchedule(it, date, now, ownState) }
     val listState = rememberLazyListState()
@@ -289,6 +290,14 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
         revealChoice = null
         dayOffset = if (day == currentDate.plusDays(1)) 1 else 0
         selectedDay = day.takeUnless { it == currentDate.plusDays(dayOffset.toLong()) }?.toString()
+    }
+    // Apply this explicit hand-off once, even when returning to a previously scrolled parish.
+    LaunchedEffect(requestedVisitDay) {
+        if (requestedVisitDay != null) {
+            selectDay(requestedVisitDay)
+            listState.requestScrollToItem(0)
+            onVisitDayShown()
+        }
     }
     fun saveChoice(day: LocalDate, choice: PersonalReading?): Boolean {
         if (onSaveReading?.invoke(day, choice) != true) return false

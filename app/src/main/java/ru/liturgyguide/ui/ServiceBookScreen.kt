@@ -39,7 +39,7 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
     onOpenUrl: (String) -> Unit, onRequestChanged: (ServiceBookKey) -> Unit = {}, parish: Parish? = null,
     route: BookRoute? = null, onRouteChanged: (BookRoute) -> Boolean = { false },
     dedicationServices: BookDedicationServices? = null, isRouteCurrent: ((BookRoute) -> Boolean)? = null,
-    readingClue: ReadingClue? = null, onOpenCommonLiturgy: () -> Unit) {
+    readingClue: ReadingClue? = null, bookSession: Int = 0, onOpenCommonLiturgy: () -> Unit) {
     val ownParish = parish?.takeIf { it.id == parishId }
     val scope = rememberCoroutineScope()
     // AppNavigation owns managed routes. Direct standalone readers retain their existing API.
@@ -642,7 +642,7 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                 onReadBase = { acknowledgedMismatch = mismatchIdentity })
         } else BookReaderScreen(loaded, parishId, readingStore, textSize, onBack, onOpenUrl,
             onChooseVersion = { changeRequest(it, savedCurrentPart = false) }, onSettings = onSettings,
-            journeyContext = journey, readingClue = readingClue,
+            journeyContext = journey, readingClue = readingClue, bookSession = bookSession,
             onChoosePart = { selectPart(it, savedCurrentPart = true) },
             onChooseJourneyVersion = { changeRequest(it, savedCurrentPart = true) },
             searchCorpusLoader = if (journey != null && journey.parts.size > 1 && ownedRoute != null) {

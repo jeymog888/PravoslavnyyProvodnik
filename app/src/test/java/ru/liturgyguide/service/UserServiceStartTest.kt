@@ -189,6 +189,51 @@ class UserServiceStartTest {
         assertEquals(listOf(record), store.records())
     }
 
+    @Test fun `each personal snapshot reads both keys once and publishes only committed changes`() {
+        val prefs = StartMemoryPreferences()
+        val day = LocalDate.parse(record.date)
+        val church = parish()
+        val timed = PersonalReading(church.id, record.date, WorshipKind.LITURGY, record.time)
+        val untimed = timed.copy(kind = WorshipKind.VIGIL, time = null)
+        val neighbor = timed.copy(parishId = "other", time = "10:00")
+        val another = record.copy(parishId = "other", time = "10:00")
+        // Existing installs can have both representations for the same day. The timer still wins.
+        check(PersonalReadings(prefs).replace(church, day, untimed))
+        prefs.values[UserServiceStartStore.RECORDS_KEY] = UserServiceStartCodec.encode(listOf(record, another))
+        val reads = mutableListOf<String?>()
+        val store = PersonalReadings(object : SharedPreferences by prefs {
+            override fun getString(key: String?, defValue: String?): String? {
+                reads += key
+                return prefs.getString(key, defValue)
+            }
+        })
+        fun checkReads() {
+            assertEquals(2, reads.size)
+            assertEquals(setOf(UserServiceStartStore.RECORDS_KEY, "personal_reading_choices_v1"), reads.toSet())
+            reads.clear()
+        }
+        val initial = store.snapshot()
+        checkReads()
+        assertEquals(listOf(record, another), initial.starts)
+        assertEquals(listOf(timed, neighbor), initial.readings)
+        prefs.failNextCommitAfterApplying = true
+        assertNull(store.replaceAndSnapshot(church, day, untimed))
+        checkReads()
+        assertEquals(initial, PersonalReadings(prefs).snapshot())
+
+        fun update(selection: PersonalReading?, starts: List<UserServiceStart>, readings: List<PersonalReading>) {
+            val saved = requireNotNull(store.replaceAndSnapshot(church, day, selection))
+            checkReads()
+            assertEquals(starts, saved.starts)
+            assertEquals(readings, saved.readings)
+            assertEquals(saved, PersonalReadings(prefs).snapshot())
+        }
+        update(untimed, listOf(another), listOf(neighbor, untimed))
+        update(timed, listOf(another, record), listOf(neighbor, timed))
+        update(null, listOf(another), listOf(neighbor))
+        assertEquals(listOf(timed, neighbor), initial.readings)
+    }
+
     @Test fun `personal selections restart and change between a legacy timer and untimed readings`() {
         val prefs = StartMemoryPreferences()
         val church = parish()

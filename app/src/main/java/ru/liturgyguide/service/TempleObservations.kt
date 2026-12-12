@@ -19,7 +19,7 @@ internal enum class TempleScene(val question: String, val hint: String? = null) 
     CENSER("Кадило", "Внутри тлеет ладан. Дым поднимается вверх, напоминая о молитве. Это называется каждением."),
     CARRIED_BOOK("Что делают с книгой?", "Возможно, это Евангелие. Книгу могут торжественно нести, читать из неё или дать людям поцеловать."),
     READER("Тихое чтение", "Когда свет приглушают и один человек долго читает, это могут быть шесть псалмов в начале утрени. Можно просто послушать."),
-    WAIT_CUP("Прислушайтесь к следующим словам", "«Со страхом Божиим и верою приступите» — приглашение к Причащению. Если поминают людей и продолжают петь, Чашу пока переносят в алтарь.")
+    WAIT_CUP("Что вы слышите?")
 }
 
 internal data class TempleAnswer(
@@ -59,8 +59,10 @@ internal object TempleObservations {
         return when (scene) {
             TempleScene.START -> if (later) listOf(quiet, singing, voice, cup, procession)
                 else listOf(cup, voice, singing, procession, quiet)
-            TempleScene.CUP -> listOf(communion, entrance, ask("Пока не вижу, что дальше", TempleScene.WAIT_CUP))
-            TempleScene.WAIT_CUP -> listOf(answer("Приглашают подойти", COMMUNION), entrance)
+            TempleScene.CUP -> listOf(communion, entrance, ask("Какие слова можно услышать?", TempleScene.WAIT_CUP))
+            TempleScene.WAIT_CUP -> listOf(
+                answer("«Со страхом Божиим и верою приступите»", COMMUNION),
+                answer("Хор замолкает. Пока несут Чашу, называют имена", GREAT_ENTRANCE))
             TempleScene.VOICE -> {
                 val prayers = ask("Тихо и быстро читают, люди ещё собираются", TempleScene.MORNING)
                 val response = ask("В ответ поют «Господи, помилуй»", TempleScene.MERCY)

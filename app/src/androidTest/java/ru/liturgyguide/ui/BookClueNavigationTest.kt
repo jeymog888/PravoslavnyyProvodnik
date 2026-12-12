@@ -238,6 +238,31 @@ class BookClueNavigationTest {
         }
     }
 
+    @Test fun gospelSightUsesFamiliarWordsAndReturnsToTheSamePlace() {
+        val target = requireNotNull(BookClueTarget.find(book, ReadingClue.GOSPEL))
+        open(mode = BookReadingMode.RUSSIAN)
+        compose.onNodeWithTag("book_clue_dismiss").performClick()
+        compose.onNodeWithTag("book_find").performClick()
+        settle()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("book_find_sights").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("book_find_sights").performScrollTo().performClick()
+        settle()
+        compose.onNodeWithTag("book_sight_MATINS_GOSPEL").assertDoesNotExist()
+        val gospel = compose.onNodeWithTag("book_sight_GOSPEL").performScrollTo()
+            .assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            .assertTextContains("Пели «Аллилуия», теперь читают из большой книги")
+        assertEquals(original.id, store.last(parish)?.blockId)
+        gospel.performClick()
+        settle()
+        assertEquals(target.blockId, store.last(parish)?.blockId)
+        compose.onNodeWithTag("book_jump_return").assertIsEnabled().performClick()
+        settle()
+        assertEquals(original.id, store.last(parish)?.blockId)
+        assertEquals(BookReadingMode.RUSSIAN, store.last(parish)?.mode)
+    }
+
     @Test fun unlocatedClueOffersWordsAndReturningKeepsThePreviousLanguage() {
         open(ReadingClue.BEFORE_LITURGY, BookReadingMode.RUSSIAN)
         compose.onNodeWithTag("book_clue_open").assertDoesNotExist()

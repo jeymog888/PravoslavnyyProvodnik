@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -121,10 +122,11 @@ private data class BookMeaningReaderSession(val owner: Any, val content: BookMea
     val presentationAnchor: BookMeaningPresentationAnchor?)
 private data class BookJumpOrigin(val position: BookReadingPosition, val presentation: BookMeaningPresentationAnchor?,
     val clue: ReadingClue? = null)
+private data class BookPauseMark(val origin: BookJumpOrigin, val point: BookPausePoint? = null)
 private data class BookWordMark(val blockId: String, val mode: BookReadingMode, val range: IntRange)
 private fun BookSearchHit.wordMark() = BookWordMark(blockId, mode, matchStart until matchEndExclusive)
 
-/** One temporary return point in Android instance state. Never add a second reading-history entry.
+/** Temporary return points in Android instance state. Never add a second reading-history entry.
  * rememberSaveable inputs reset a live composition but do not validate restored instance state. */
 private fun bookJumpSaver(book: ServiceBook, parishId: String?, journey: BookJourneyContext?,
     visibility: BookVisibilityScope) = listSaver<BookJumpOrigin?, Any>(
@@ -161,6 +163,40 @@ private fun bookJumpSaver(book: ServiceBook, parishId: String?, journey: BookJou
         }.getOrNull()
     }
 )
+
+/** A pause belongs to one text layout. Only its semantic anchor survives recreation.
+ * The old pixel offset can refer to a different line after rotation or a font change. */
+private fun bookPauseSaver(jumpSaver: Saver<BookJumpOrigin?, Any>, mode: BookReadingMode, showAltar: Boolean,
+    pendingTarget: Boolean) = Saver<BookPauseMark?, Any>(
+    save = { mark -> with(jumpSaver) { save(mark?.origin) } },
+    restore = { value ->
+        jumpSaver.restore(value)?.takeIf {
+            !pendingTarget && it.clue == null && it.position.mode == mode && it.position.showAltar == showAltar
+        }?.let { BookPauseMark(it) }
+    }
+)
+
+private fun BookPauseMark.movedAway(list: LazyListState, items: List<BookPageItem>, spacing: Int): Boolean {
+    val index = list.firstVisibleItemIndex
+    val offset = list.firstVisibleItemScrollOffset
+    point?.let { return it.movedTo(index, offset) }
+    val layout = list.layoutInfo
+    val top = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
+    val position = origin.position
+    val presentation = origin.presentation
+    val itemId = presentation?.itemId ?: when (position.anchorKind) {
+        BookAnchorKind.END -> null
+        BookAnchorKind.HEADER -> "chapter:${position.chapterId}"
+        BookAnchorKind.BLOCK -> position.blockId
+    }
+    val gap = presentation?.followingGapFraction ?: position.followingGapFraction
+    // At an inter-paragraph gap Compose can report the next item with a positive offset.
+    if (gap > 0f && top.offset in 1..spacing && items.getOrNull(index - 1)?.id == itemId) return false
+    if (items.getOrNull(index)?.id != itemId) return true
+    val fraction = presentation?.fraction ?: position.fraction
+    val pausedOffset = (top.size * fraction).roundToInt() + (spacing * gap).roundToInt()
+    return BookPausePoint(index, pausedOffset, layout.viewportSize.height).movedTo(index, offset)
+}
 
 /** Identity equality is intentional: Kotlin local function references ignore their captured values in equals. */
 private class BookReaderEvents(
@@ -212,7 +248,8 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     pendingSearchTarget: BookLocatedSearchHit? = null,
     onPendingSearchHandled: (BookLocatedSearchHit) -> Boolean = { true },
     offlineControls: BookOfflineControls? = null, dedicationControls: BookDedicationControls? = null,
-    russianUpdate: BookRussianUpdateDescriptor? = null, russianUpdateOwner: Any? = null, readingClue: ReadingClue? = null) {
+    russianUpdate: BookRussianUpdateDescriptor? = null, russianUpdateOwner: Any? = null,
+    readingClue: ReadingClue? = null, bookSession: Int = 0) {
     val journey = journeyContext?.validatedFor(book.key, parishId)
     val clueTarget = remember(book.key, book.contentHash, readingClue) { BookClueTarget.find(book, readingClue) }
     var clueHandled by rememberSaveable(book.key.canonical(), book.contentHash, parishId, readingClue) { mutableStateOf(false) }
@@ -364,12 +401,17 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     // These are presentation keys only. Published block IDs and saved bookmarks stay unchanged.
     // A list measured in Russian must never be interpreted as Original geometry.
     val layoutPrefix = "${book.contentHash}:${mode.name}:$showAltar:"
-    var pauseMark by remember(meaningOwner, journey, layoutPrefix) {
-        mutableStateOf<Pair<BookPausePoint, BookJumpOrigin>?>(null)
+    val pauseSaver = remember(jumpSaver, layoutPrefix, targetUnresolved) {
+        bookPauseSaver(jumpSaver, mode, showAltar, targetUnresolved)
     }
-    val showPauseReturn by remember(meaningOwner, journey, layoutPrefix, list) { derivedStateOf {
+    var pauseMark by key(bookSession) {
+        rememberSaveable(meaningOwner, journey, layoutPrefix, stateSaver = pauseSaver) {
+            mutableStateOf<BookPauseMark?>(null)
+        }
+    }
+    val showPauseReturn by remember(meaningOwner, journey, layoutPrefix, list, itemSpacingPx, bookSession) { derivedStateOf {
         !playing && !positioning && !switchingPart && !superseded && !list.isScrollInProgress &&
-            pauseMark?.first?.movedTo(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) == true
+            pauseMark?.movedAway(list, items, itemSpacingPx) == true
     } }
     val itemKeys = remember(items, layoutPrefix) { items.associateBy { "${layoutPrefix}page:${it.id}" } }
     val endKey = "${layoutPrefix}end"
@@ -472,7 +514,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             if (!positioning && !targetUnresolved && !superseded && !switchingPart) {
                 val location = BookPausePoint(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset,
                     list.layoutInfo.viewportSize.height)
-                pauseMark = location to BookJumpOrigin(position(), meaningPresentationAnchor())
+                pauseMark = BookPauseMark(BookJumpOrigin(position(), meaningPresentationAnchor()), location)
             }
         }
     })
@@ -484,7 +526,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         clueHandled = true
     }
     fun returnToPlace(fromPause: Boolean = false) {
-        val origin = (if (fromPause) pauseMark?.second else jumpOrigin) ?: return
+        val origin = (if (fromPause) pauseMark?.origin else jumpOrigin) ?: return
         val prior = origin.position
         if (latestMeaningOwner !== meaningOwner || prior.key != book.key || prior.contentHash != book.contentHash ||
             prior.parishId != parishId || prior.journeyContext != journey || positioning || targetUnresolved ||
@@ -1373,12 +1415,9 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                         Icon(Icons.Default.Search, "Найти по словам")
                     }
                 }
-                if (showPauseReturn) TextButton(onClick = { returnToPlace(fromPause = true) }, enabled = !positioning,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_order_pause_return")) {
-                    Text("К месту паузы")
-                } else if (jumpOrigin != null) TextButton(onClick = { returnToPlace() }, enabled = !positioning,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_order_return")) {
-                    Text("К прежнему месту")
+                val bothReturns = showPauseReturn && jumpOrigin != null
+                if (!bothReturns && (showPauseReturn || jumpOrigin != null)) {
+                    BookOrderReturn(showPauseReturn, !positioning) { returnToPlace(it) }
                 }
                 // Keep the list usable with large type and in landscape. Help stays available in options too.
                 if (jumpOrigin == null && !showPauseReturn && density.fontScale < 1.5f &&
@@ -1386,10 +1425,15 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                     book.key.worship, readingClue.takeIf { clueTarget?.chapterId == currentChapter.id }, "book_order_meaning")
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("book_order_list"),
                     state = rememberLazyListState(initialFirstVisibleItemIndex =
-                        if (journey != null && journey.parts.size > 1) 0 else
+                        if (bothReturns || journey != null && journey.parts.size > 1) 0 else
                             book.chapters.indexOfFirst { it.id == currentChapter.id }.coerceAtLeast(0)),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Keep both actions reachable without pinning two rows above the chapters in landscape.
+                    if (bothReturns) {
+                        item { BookOrderReturn(true, !positioning) { returnToPlace(it) } }
+                        item { BookOrderReturn(false, !positioning) { returnToPlace(it) } }
+                    }
                     journey?.takeIf { it.parts.size > 1 }?.let { context -> item {
                         BookJourneyParts(context, book.key, { currentEvents.choosePart(it) }, "book_journey_parts", switchingPart)
                     } }
@@ -1805,6 +1849,14 @@ private fun BookUpdateOffer(available: Boolean, warning: String?, reserveRussian
             Text(it, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("book_update_warning").semantics { liveRegion = LiveRegionMode.Polite })
         }
+    }
+}
+
+@Composable
+private fun BookOrderReturn(fromPause: Boolean, enabled: Boolean, onReturn: (Boolean) -> Unit) {
+    TextButton(onClick = { onReturn(fromPause) }, enabled = enabled, modifier = Modifier.fillMaxWidth()
+        .heightIn(min = 48.dp).testTag(if (fromPause) "book_order_pause_return" else "book_order_return")) {
+        Text(if (fromPause) "К месту паузы" else "К прежнему месту")
     }
 }
 

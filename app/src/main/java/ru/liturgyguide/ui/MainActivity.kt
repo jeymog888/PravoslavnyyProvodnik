@@ -115,10 +115,8 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     val bookRoute = remember(bookRequestJson) { BookRouteCodec.decode(bookRequestJson) }
     val bookRequest = bookRoute?.activeKey
     var readingClue by rememberSaveable { mutableStateOf<ReadingClue?>(null) }
-    val startStore = remember(preferences) { UserServiceStartStore(preferences) }
-    var userStarts by remember { mutableStateOf(startStore.records()) }
     val personalStore = remember(preferences) { PersonalReadings(preferences) }
-    var personalReadings by remember(personalStore) { mutableStateOf(personalStore.all()) }
+    var personal by remember(personalStore) { mutableStateOf(personalStore.snapshot()) }
     val readingContextStore = remember(preferences) { ReadingContextStore(preferences) }
     val readingAcceptanceStore = remember(preferences) { ReadingAcceptanceStore(preferences) }
     val playbackStore = remember(preferences, container) { ServicePlaybackStore(preferences, container.historical05Content, container.historical06Content) }
@@ -147,6 +145,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     var churchSearchQuery by rememberSaveable { mutableStateOf("") }
     var churchSearchMode by rememberSaveable { mutableStateOf(ChurchSearchMode.NAME) }
     var personalTimeRequest by rememberSaveable { mutableIntStateOf(0) }
+    var requestedVisitDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     var scheduleSourcesRequest by rememberSaveable { mutableIntStateOf(0) }
     var scheduleSourcesOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var availableTextsDate by rememberSaveable { mutableStateOf<String?>(null) }
@@ -216,9 +215,8 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     }
     fun savePersonal(owner: Screen, day: LocalDate, value: PersonalReading?): Boolean {
         val selected = church ?: return false
-        if (screen != owner || selected.id != churchId || !personalStore.replace(selected, day, value)) return false
-        userStarts = startStore.records()
-        personalReadings = personalStore.all()
+        if (screen != owner || selected.id != churchId) return false
+        personal = personalStore.replaceAndSnapshot(selected, day, value) ?: return false
         return true
     }
     val lastBook = remember(screen, church?.id) { bookStore.last(church?.id) }
@@ -456,6 +454,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     }
 
     fun navigate(destination: Screen, viewing: ScheduleViewingTransition? = null) {
+        if (destination != Screen.CHURCH) requestedVisitDay = null
         val presentation = automaticSourcePresentation
         val viewingRoute = when (viewing) {
             ScheduleViewingTransition.VIEW_SOURCES -> screen == Screen.MAIN && destination == Screen.CHURCH
@@ -514,6 +513,9 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         if (invalidRecovery) null else (player.reading ?: restoredReading)?.takeIf {
             it.context.parishId == church?.id && it.context.serviceDate == date.toString()
         }
+    // Two separately selected liturgies may share the same edition and have no multipart journey.
+    // Continue and rotation keep this session. A new explicit opening starts a separate pause history.
+    var bookSession by rememberSaveable { mutableIntStateOf(0) }
     fun openBook(key: ServiceBookKey, journeyContext: BookJourneyContext? = null) {
         if (!key.isValid()) return
         val route = BookRoute(key, church?.id, journeyContext).validated() ?: return
@@ -545,6 +547,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
             // The same explicit clue can be requested again after leaving the reader.
             // Discard the dismissed banner only, never the persisted bookmark.
             if (clue != null && screen != Screen.BOOK) screenStateHolder.removeState(Screen.BOOK.name)
+            bookSession++
             readingClue = clue
             bookRequestJson = BookRouteCodec.encode(if (saved != null)
                 selected.copy(activeKey = saved.parts.single { it.worship == selected.activeKey.worship }, journeyContext = saved) else selected)
@@ -705,6 +708,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
             // Their consumed request counters were cleared with the saved route.
             churchPickerRequest = 0
             personalTimeRequest = 0
+            requestedVisitDay = null
             scheduleSourcesRequest = 0
             scheduleSourcesOwner = null
         }
@@ -861,6 +865,12 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                     Screen.MAIN -> TodayScreen(
                         church = church, now = now, internetSchedule = internetSchedule, sourceReviewParish = baseChurch,
                         visitNow = clock::instant,
+                        onVisitSchedule = { day ->
+                            if (screen == Screen.MAIN && churchId == resumeChurchId && church != null) {
+                                requestedVisitDay = day
+                                openChurch(fromHome = false)
+                            }
+                        },
                         sourceSearchActive = visibleSourcePresentation?.searching, onSourceSearchDrawn = sourceSearchDrawn,
                         onSourceSearchInteraction = {
                             val valid = currentScheduleSearchOwner === scheduleSearchOwner && scheduleActionSurface.token === scheduleClickOwner
@@ -892,8 +902,8 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                             if (screen == Screen.MAIN && churchId == resumeChurchId && player.generation == resumeGeneration)
                                 resumeLegacyReading()
                         } },
-                        bottomBar = navigationBar, userStarts = userStarts,
-                        personalReadings = personalReadings,
+                        bottomBar = navigationBar, userStarts = personal.starts,
+                        personalReadings = personal.readings,
                         onSaveReading = { day, value -> savePersonal(Screen.MAIN, day, value) },
                         onReadFromClue = { day, kind, evening, clue ->
                             if (screen == Screen.MAIN && churchId == resumeChurchId) openBookOnDate(day, kind, evening, clue)
@@ -925,7 +935,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                         val request = route.activeKey
                         ServiceBookScreen(request, route.parishId, container.serviceBooks, bookStore, textSize,
                             parish = church,
-                            route = route, readingClue = readingClue,
+                            route = route, readingClue = readingClue, bookSession = bookSession,
                             dedicationServices = container.bookDedication,
                             isRouteCurrent = { candidate ->
                                 screen == Screen.BOOK && churchId == resumeChurchId &&
@@ -1064,7 +1074,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                     )
                     Screen.CHURCH -> ChurchScreen(
                         churches = churches, selectedId = church?.id, contactCard = contactCard,
-                        personalReadings = personalReadings,
+                        personalReadings = personal.readings,
                         onSaveReading = { day, value -> savePersonal(Screen.CHURCH, day, value) },
                         onReadFromClue = { day, kind, evening, clue ->
                             if (screen == Screen.CHURCH && churchId == resumeChurchId) openBookOnDate(day, kind, evening, clue)
@@ -1119,6 +1129,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                         searchQuery = churchSearchQuery, onSearchQueryChange = { churchSearchQuery = it },
                         pickerRequest = churchPickerRequest,
                         personalTimeRequest = personalTimeRequest,
+                        requestedVisitDay = requestedVisitDay, onVisitDayShown = { requestedVisitDay = null },
                         sourceReviewRequest = scheduleSourcesRequest,
                         sourceReviewIdentity = scheduleSourcesOwner,
                         onGoToService = { navigate(Screen.MAIN) },
@@ -1131,7 +1142,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                         },
                         now = now,
                         readingEntryLabel = { "Открыть литургию" },
-                        userStarts = userStarts,
+                        userStarts = personal.starts,
                         onSaveStart = { value ->
                             savePersonal(Screen.CHURCH, LocalDate.parse(value.date),
                                 PersonalReading(value.parishId, value.date, WorshipKind.LITURGY, value.time))
