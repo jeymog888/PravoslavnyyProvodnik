@@ -10,10 +10,12 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import ru.liturgyguide.model.Parish
 import ru.liturgyguide.model.ParishService
@@ -197,8 +199,22 @@ internal fun ReadingHint(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.4f)
                     Icon(Icons.Default.HelpOutline, null, Modifier.size(18.dp))
-                Text(if (previous == null) "Возможная служба" else "Ранее предлагали",
-                    style = MaterialTheme.typography.labelLarge)
+                val possible = "Возможная служба"
+                val retained = "Ранее предлагали"
+                val style = MaterialTheme.typography.labelLarge
+                val measurer = rememberTextMeasurer()
+                // At large font sizes only one label may wrap. Keep the action below
+                // stationary when the parish replies, and expose just the current label.
+                Text(if (previous == null) possible else retained, style = style,
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val label = measurable.measure(constraints)
+                        val other = measurer.measure(if (previous == null) retained else possible,
+                            style = style, constraints = constraints).size
+                        val height = maxOf(label.height, other.height)
+                        layout(maxOf(label.width, other.width), height) {
+                            label.placeRelative(0, (height - label.height) / 2)
+                        }
+                    })
             }
         }
         Text(first.kind.title, style = MaterialTheme.typography.headlineMedium,

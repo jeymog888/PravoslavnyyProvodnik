@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -121,7 +123,7 @@ private class BookDedicationReturnWork { var job: Job? = null }
 private data class BookMeaningPresentationAnchor(val itemId: String, val fraction: Float,
     val followingGapFraction: Float = 0f)
 private data class BookMeaningReaderSession(val owner: Any, val content: BookMeaningContent,
-    val presentationAnchor: BookMeaningPresentationAnchor?)
+    val presentationAnchor: BookMeaningPresentationAnchor?, val returnKeyboardFocus: Boolean)
 private data class BookJumpOrigin(val position: BookReadingPosition, val presentation: BookMeaningPresentationAnchor?,
     val clue: ReadingClue? = null)
 private data class BookPauseMark(val origin: BookJumpOrigin, val point: BookPausePoint? = null)
@@ -337,6 +339,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     var meaningReturnAnchor by remember(meaningOwner) { mutableStateOf<BookMeaningPresentationAnchor?>(null) }
     var meaningReturnRevision by remember(meaningOwner) { mutableIntStateOf(-1) }
     val meaningFocus = remember { FocusRequester() }
+    val inputModeManager = LocalInputModeManager.current
     var meaningFocusReturnRequested by remember(meaningOwner) { mutableStateOf(false) }
     var microphoneFirst by remember { mutableStateOf(false) }
     val cursor = remember(book.contentHash, parishId) { BookReadingCursor((initial ?: BookReadingPosition(
@@ -778,6 +781,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         meaningFocusReturnRequested = false
         meaningOpening = true
         val owner = meaningOwner
+        val returnKeyboardFocus = inputModeManager.inputMode == InputMode.Keyboard
         scope.launch {
             try {
                 list.stopScroll()
@@ -788,7 +792,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 val content = (if (presentation != null) BookMeaningContent.captureQuietGroup(book, captured, dismissal)
                     else BookMeaningContent.capture(book, captured, dismissal)) ?: return@launch
                 if (isSaved) saveError = !readingStore.saveReading(captured)
-                meaningSession = BookMeaningReaderSession(owner, content, presentation)
+                meaningSession = BookMeaningReaderSession(owner, content, presentation, returnKeyboardFocus)
             } finally {
                 if (latestMeaningOwner === owner) meaningOpening = false
             }
@@ -1323,13 +1327,14 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         }
         if (!meaningFocusReturnRequested || positioning || targetUnresolved || meaningOpening ||
             meaningSession != null) return@LaunchedEffect
-        // This effect starts after the enabled picker has been applied. Its native
-        // host may regain focus later than the modal's last Compose animation frame.
-        if (view.awaitReaderWindowFocus() && latestMeaningOwner === meaningOwner && meaningSession == null &&
-            sheet == null && !superseded && !positioning && !targetUnresolved && !meaningOpening) {
-            meaningFocus.requestFocus()
-            meaningFocusReturnRequested = false
-        }
+        // Scaffold and BoxWithConstraints subcompose the enabled button during measure.
+        // The parent effect can start before that pass or inside Android's focus callback.
+        if (!view.awaitReaderWindowFocus()) return@LaunchedEffect
+        withFrameNanos { }
+        if (meaningFocusReturnRequested && view.hasWindowFocus() && latestMeaningOwner === meaningOwner &&
+            meaningSession == null && sheet == null && !superseded && !positioning && !targetUnresolved && !meaningOpening &&
+            inputModeManager.inputMode == InputMode.Keyboard) meaningFocus.requestFocus()
+        meaningFocusReturnRequested = false
     }
     meaningSession?.takeIf { it.owner === meaningOwner && sheet == null && !superseded }?.let { session ->
         fun dismissMeaning() {
@@ -1342,7 +1347,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             seekRevision++
             meaningSession = null
             playing = false
-            meaningFocusReturnRequested = true
+            meaningFocusReturnRequested = session.returnKeyboardFocus
         }
         BookMeaningSheet(session.content, textSize, { dismissMeaning() }, onOpenUrl = { url ->
             if (latestMeaningOwner === session.owner && meaningSession === session && !superseded) onOpenUrl(url)

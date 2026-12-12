@@ -2,6 +2,10 @@ package ru.liturgyguide.ui
 
 import ru.liturgyguide.service.ChurchSelectionResult
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -192,8 +196,12 @@ class PersonalServiceTimeTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                 GuideTheme(true) {
-                    PersonalServiceTimeForm(parish, today, userStarts = emptyList(),
-                        onSave = { saved += it; true }, onCancel = {})
+                    Surface(Modifier.fillMaxSize()) {
+                        androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding()) {
+                            PersonalServiceTimeForm(parish, today, userStarts = emptyList(),
+                                onSave = { saved += it; true }, onCancel = {})
+                        }
+                    }
                 }
             }
         }

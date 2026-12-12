@@ -28,6 +28,7 @@ class TodayReadingPolishNativeTest(private val dark: Boolean, width: Int, height
     private val source = "https://parish.example/schedule/"
     private val church = Parish("church", "Никольский храм", "Никольский храм", "Москва", "", "", "https://parish.example/",
         "Europe/Moscow", source, "", "2026-11-01", "2026-11-30", listOf(service), "", "")
+    private val regularSize = scale == 1f
     private val publication = SchedulePublication(church.id, church.timezone, church.website, source, now.toString(),
         listOf(InternetService(service.date, service.time, service.title, service.kind)))
     private val ready = InternetScheduleState(church.id, InternetScheduleStatus.READY, website = church.website,
@@ -82,17 +83,25 @@ class TodayReadingPolishNativeTest(private val dark: Boolean, width: Int, height
         report.put("readingCardReachedViewportTop", card.top.value).put("viewportTop", viewport.top.value)
         val anchor = NativeRevealProbe(compose, "main_content", "start_guide")
         val before = requireNotNull(anchor.bounds().targetBounds)
+        val chooser = compose.onAllNodesWithTag("today_other_services")
+        val alternativeBefore = chooser.fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+        if (regularSize) assertTrue("Expected a visible alternative at regular scale",
+            alternativeBefore != null && !alternativeBefore.isEmpty)
         compose.runOnIdle { state = ready }
         compose.waitForIdle()
         val after = requireNotNull(anchor.bounds().targetBounds)
         assertEquals(before.top.value, after.top.value, .5f)
         assertEquals(before.bottom.value, after.bottom.value, .5f)
+        if (alternativeBefore != null && !alternativeBefore.isEmpty) {
+            assertEquals("Publication displaced the text chooser", alternativeBefore, chooser.fetchSemanticsNodes().single().boundsInRoot)
+            report.put("alternativeStayedInPlace", true)
+        }
         report.put("lateAnchorTopBefore", before.top.value).put("lateAnchorTopAfter", after.top.value)
         reveal("start_guide", searchBackwards = true).assertIsEnabled()
         compose.onNodeWithTag("start_guide").assertTextEquals("Открыть текст")
         compose.onNode(hasText("Ранее предлагали") and hasAnyAncestor(hasTestTag("today_suggestion_status")),
             useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("today_late_schedule").assertTextEquals("Ниже появилось расписание на 12 ноября.")
+        reveal("today_late_schedule").assertTextEquals("Ниже появилось расписание на 12 ноября.")
         restorer.emulateSavedInstanceStateRestore()
         reveal("start_guide", searchBackwards = true).assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf(LocalDate.of(2026, 11, 12) to WorshipKind.LITURGY), selected) }

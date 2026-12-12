@@ -205,21 +205,22 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                             ReadingHint(guidance, date, "today", correct,
                                 onRead = { worship, evening -> onOpenBook(date, worship, evening) },
                                 onSource = onOpenScheduleUrl, previous = previousPrompt)
-                            if (previousPrompt != null) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Text("Ниже появилось расписание на ${date.format(format)}.",
-                                    Modifier.testTag("today_late_schedule").semantics { liveRegion = LiveRegionMode.Polite },
-                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                            }
                         }
                     }
                 }
                 // A single, stable library entry across async publication and manual correction.
                 item(key = if (showHint) "today_other_texts" else "today_reading") {
-                    Box(if (showHint) Modifier else Modifier.testTag("today_reading_card")) {
+                    // Keep both actions in place. A late notice belongs after the chooser.
+                    Column(if (showHint) Modifier else Modifier.testTag("today_reading_card"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ArrivalAction("Выбрать другой текст", Icons.Default.MenuBook,
                             { if (onSourceSearchInteraction()) chooserDateIso = date.toString() },
                             Modifier.testTag("today_other_services"))
+                        if (previousPrompt != null) {
+                            Text("Ниже появилось расписание на ${date.format(format)}.",
+                                Modifier.padding(horizontal = 12.dp).testTag("today_late_schedule").semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }

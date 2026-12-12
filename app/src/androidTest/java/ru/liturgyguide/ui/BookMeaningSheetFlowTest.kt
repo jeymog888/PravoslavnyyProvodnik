@@ -17,7 +17,10 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.pressKey as pressAndroidKey
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -48,6 +51,10 @@ class BookMeaningSheetFlowTest {
     private val parish = "meaning-parish"
     private var contentSet = false
 
+    private fun closeWithBack() {
+        onView(isRoot()).inRoot(isDialog()).perform(pressAndroidKey(android.view.KeyEvent.KEYCODE_BACK))
+    }
+
     @After fun clean() {
         if (contentSet) { compose.runOnIdle { mounted.value = false }; compose.waitForIdle() }
         context.deleteSharedPreferences(preferenceName)
@@ -65,7 +72,7 @@ class BookMeaningSheetFlowTest {
         compose.onNodeWithTag("book_meaning_excerpt_toggle").performScrollTo().performClick()
         compose.onNodeWithTag("book_meaning_detail").performScrollTo().assertTextEquals(DETAIL)
         assertAnchor(before)
-        pressBack(); settle()
+        closeWithBack(); settle()
         compose.onNodeWithTag("book_meaning_sheet").assertDoesNotExist()
         assertAnchor(before)
         assertTrue(abs((paragraphTop() - top).value) <= 2f)
@@ -90,7 +97,7 @@ class BookMeaningSheetFlowTest {
             compose.onNodeWithTag("book_mode_meaning").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
             settle()
             compose.onNodeWithTag("book_meaning_sheet").assertIsDisplayed()
-            pressBack(); settle()
+            closeWithBack(); settle()
             compose.onNodeWithTag("book_meaning_sheet").assertDoesNotExist()
             compose.onNodeWithTag("book_mode_meaning").assertIsFocused()
             assertAnchor(before)
