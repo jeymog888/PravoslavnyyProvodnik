@@ -1,0 +1,176 @@
+package ru.liturgyguide.service.schedule
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jsoup.nodes.Document
+import ru.liturgyguide.model.Parish
+import java.net.URI
+import java.net.URLEncoder
+
+/** Information read on demand. These values never enter SchedulePublication or the source picker. */
+internal enum class VisitTopic(val title: String) {
+    DIRECTIONS("Как добраться"), ACCESS("Доступность входа"), CONTACTS("Контакты"),
+    HISTORY("История храма"), SHRINES("Святыни"), FIRST_VISIT("Впервые в храме")
+}
+internal data class VisitSource(val url: String, val owner: String, val shared: Boolean)
+internal data class VisitEvidence(val value: String, val source: String)
+internal data class VisitReport(
+    val links: Map<VisitTopic, String> = emptyMap(),
+    val hours: VisitEvidence? = null,
+    val entrance: VisitEvidence? = null,
+    val access: VisitEvidence? = null,
+    val phone: VisitEvidence? = null,
+    val incomplete: Boolean = false,
+) {
+    val hasFacts get() = hours != null || entrance != null || access != null || phone != null
+}
+
+internal fun visitSource(parish: Parish, state: InternetScheduleState?, churches: List<Parish>): VisitSource? {
+    if (state != null && (state.parishId != parish.id || state.sourceNeedsVerification ||
+            state.publicationRejected || state.sourceChangeBlock != ScheduleSourceChangeBlock.NONE)) return null
+    val binding = state?.siteBinding
+    val website = when {
+        binding != null -> state.website.takeIf { binding.validFor(parish, it, state.siteEvidenceUrl) }
+        !state?.customSource.isNullOrBlank() -> null
+        else -> parish.website
+    } ?: return null
+    val url = ScheduleUrl.publicSource(website)?.takeIf { it.startsWith("https://") } ?: return null
+    if (!state?.website.isNullOrBlank() && !ScheduleDocumentLinks.sameSite(url, state!!.website)) return null
+    val host = URI(url).host.removePrefix("www.")
+    if (host in setOf("vk.com", "vk.ru", "t.me", "ok.ru", "yandex.ru", "maps.google.com", "azbyka.ru",
+            "openstreetmap.org", "cerkov.ru", "patriarchia.ru") || host.endsWith(".vk.com")) return null
+    val shared = churches.any { it.id != parish.id && it.website.isNotBlank() &&
+        ScheduleUrl.publicSource(it.website)?.let { other -> URI(other).host.removePrefix("www.") == host } == true }
+    return VisitSource(url, ScheduleEntityIdentity.fingerprint(parish), shared)
+}
+
+/** The map app only receives the destination when the visitor explicitly asks to open it. */
+internal fun parishMapUri(parish: Parish): String? {
+    val lat = parish.latitude
+    val lon = parish.longitude
+    fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+    if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0 && (lat != 0.0 || lon != 0.0)) {
+        return "geo:0,0?q=$lat,$lon(" + encode(parish.shortName.ifBlank { parish.name }.take(160)) + ")"
+    }
+    val address = parish.address.trim().takeIf { it.isNotBlank() && it != parish.city.trim() } ?: return null
+    val target = listOf(parish.city.trim().takeUnless { address.contains(it, ignoreCase = true) }, address)
+        .filterNotNull().joinToString(", ")
+    return "geo:0,0?q=" + encode(target.take(350))
+}
+
+internal class ParishVisitLookup(private val transport: ScheduleTransport) {
+    private val topicByCaption = mapOf(
+        "контакты" to VisitTopic.CONTACTS, "контакты и реквизиты" to VisitTopic.CONTACTS,
+        "наши контакты" to VisitTopic.CONTACTS, "контактная информация" to VisitTopic.CONTACTS,
+        "контакты и проезд" to VisitTopic.DIRECTIONS, "как проехать" to VisitTopic.DIRECTIONS,
+        "как добраться" to VisitTopic.DIRECTIONS, "схема проезда" to VisitTopic.DIRECTIONS,
+        "как нас найти" to VisitTopic.DIRECTIONS, "адрес и проезд" to VisitTopic.DIRECTIONS,
+        "доступная среда" to VisitTopic.ACCESS, "маломобильным прихожанам" to VisitTopic.ACCESS,
+        "информация для маломобильных граждан" to VisitTopic.ACCESS,
+        "история храма" to VisitTopic.HISTORY, "история прихода" to VisitTopic.HISTORY,
+        "история подворья" to VisitTopic.HISTORY, "святыни храма" to VisitTopic.SHRINES,
+        "святыни" to VisitTopic.SHRINES, "наши святыни" to VisitTopic.SHRINES,
+        "первый раз в храме" to VisitTopic.FIRST_VISIT, "впервые в храме" to VisitTopic.FIRST_VISIT
+    )
+    private val navigationExclusions = "script,style,noscript,template,iframe,form,[hidden],[inert],[aria-hidden=true]," +
+        ".comments,#comments,.comment,.reviews,.widget_recent_comments,[contenteditable=true],.d-none,.hidden,.sr-only"
+    private val hidden = Regex("""(?i)(display\s*:\s*none|visibility\s*:\s*hidden)""")
+    private val unsuitablePath = Regex("""(?i)(?:^|/)(?:logout|login|register|admin|wp-admin|subscribe|delete|feed)(?:[/.]|$)|\.(?:zip|pdf|apk|docx?|png|jpg|webp)$""")
+
+    private fun link(base: String, raw: String): String? = runCatching {
+        if (raw.isBlank() || raw.startsWith('#') || raw.length > 1024) return null
+        val safe = ScheduleUrl.publicSource(URI(base).resolve(raw.trim()).toASCIIString()) ?: return null
+        val uri = URI(safe)
+        if (!ScheduleDocumentLinks.sameSite(base, safe) || safe == base || !safe.startsWith("https://") ||
+            unsuitablePath.containsMatchIn(uri.path) || (uri.query != null && !uri.query.matches(Regex("""(?:page_id|p)=\d{1,9}""")))) return null
+        safe
+    }.getOrNull()
+
+    private fun links(page: Document): Map<VisitTopic, String> {
+        val choices = linkedMapOf<VisitTopic, MutableSet<String>>()
+        for (a in page.select("a[href]").take(500)) {
+            val label = a.text()
+            if (label.length !in 4..70) continue
+            val topic = topicByCaption[ScheduleEntityIdentity.normalize(label)] ?: continue
+            if (a.closest(navigationExclusions) != null || ScheduleHtmlDiscussion.contains(a) ||
+                (a.parents() + a).any { hidden.containsMatchIn(it.attr("style")) } || a.hasAttr("download")) continue
+            val href = link(page.location(), a.attr("href")) ?: continue
+            choices.getOrPut(topic) { linkedSetOf() }.add(href)
+        }
+        // Never select one of several different parish contacts simply by source order.
+        fun canonical(url: String): String = url.removePrefix("https://").removePrefix("www.")
+        return choices.mapNotNull { (key, urls) ->
+            urls.distinctBy(::canonical).singleOrNull()?.takeUnless { canonical(it) == canonical(page.location()) }
+                ?.let { key to it }
+        }.toMap()
+    }
+
+    private enum class Match { OWN, GENERIC, FOREIGN }
+    private fun scope(page: Document, parish: Parish): Match {
+        val headings = page.select("h1,h2,.site-title,[itemprop=legalName]").asSequence()
+            .filter { heading -> heading.closest(navigationExclusions) == null && !ScheduleHtmlDiscussion.contains(heading) &&
+                (heading.parents() + heading).none { hidden.containsMatchIn(it.attr("style")) } }
+            // This common WordPress subtitle names the rector, not a second church.
+            .filterNot { it.hasClass("site-description") && it.text().startsWith(
+                "Официальный приходской сайт, по благословению настоятеля храма ", ignoreCase = true) &&
+                !Regex("(?iu)храм[а-яё]*|церк[а-яё]*|собор[а-яё]*").containsMatchIn(it.text().substringAfter("храма ")) }
+            .map { it.text() }.take(46).toList()
+        if (headings.size > 45) return Match.FOREIGN
+        val names = (headings + page.title().split('|', '—')).map { it.trim() }
+            .filter { it.length in 5..240 && ScheduleVenue.isLabel(it) }
+            .filterNot { ScheduleEntityIdentity.normalize(it) in topicByCaption }
+        if (names.any { !ScheduleVenue.matches(it, parish) }) return Match.FOREIGN
+        return if (names.isEmpty()) Match.GENERIC else Match.OWN
+    }
+
+    suspend fun find(parish: Parish, source: VisitSource): VisitReport? = withContext(Dispatchers.IO) {
+        if (source.owner != ScheduleEntityIdentity.fingerprint(parish) || !source.url.startsWith("https://") ||
+            ScheduleUrl.publicSource(source.url) != source.url) return@withContext null
+        suspend fun page(url: String): Document? = try {
+            currentCoroutineContext().ensureActive()
+            withTimeoutOrNull(4500) {
+                val response = transport.fetchBounded(url, 1_500_000)
+                val safe = ScheduleUrl.publicSource(response.url)
+                if (safe == null || safe != response.url || !ScheduleDocumentLinks.sameSite(source.url, safe)) null
+                else response.html()
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) { null }
+        val root = page(source.url) ?: return@withContext null
+        val first = scope(root, parish)
+        if (first == Match.FOREIGN) return@withContext null
+        val topics = links(root)
+        if (source.shared) return@withContext VisitReport(topics)
+        val pages = mutableListOf<Document>()
+        if (first == Match.OWN) pages += root
+        var incomplete = false
+        val foreign = mutableSetOf<String>()
+        // At most the requested page and two labelled visitor pages, never recursive.
+        val next = listOf(VisitTopic.CONTACTS, VisitTopic.DIRECTIONS, VisitTopic.ACCESS)
+            .mapNotNull { topics[it] }.distinct().take(2)
+        for (url in next) {
+            val doc = page(url)
+            if (doc == null) { incomplete = true; continue }
+            when (scope(doc, parish)) {
+                Match.FOREIGN -> { incomplete = true; foreign += url; continue }
+                Match.GENERIC -> if (first != Match.OWN) continue
+                Match.OWN -> Unit
+            }
+            pages += doc
+        }
+        currentCoroutineContext().ensureActive()
+        val facts = pages.map { it.location() to ParishVisitFacts.extract(it) }
+        val allowed = if (pages.size == 1) facts.single().second else ParishVisitFacts.combined(pages)
+        fun evidence(value: (ParishVisitFacts) -> String?): VisitEvidence? {
+            val text = value(allowed) ?: return null
+            val url = facts.firstOrNull { text == value(it.second) }?.first ?: return null
+            return VisitEvidence(text, url)
+        }
+        VisitReport(topics.filterValues { it !in foreign }, evidence { it.hours }, evidence { it.entrance }, evidence { it.access },
+            evidence { it.schedulePhone }, incomplete)
+    }
+}
