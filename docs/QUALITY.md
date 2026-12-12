@@ -8,6 +8,7 @@ git diff --check
 ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
 python3 -B scripts/ci/test_run_android_ui_tests.py
 python3 -B -m unittest discover -s scripts/harness/tests
+python3 -B scripts/harness/release_contract.py
 ./gradlew --no-daemon connectedDebugAndroidTest
 ```
 
@@ -25,3 +26,18 @@ python3 -B -m unittest discover -s scripts/harness/tests
 | Воспроизводимость | Сохранить хеш APK, наборы, отчёт CI, матрицу и известные ограничения. Скриншот без рабочего действия не закрывает сценарий |
 
 Если запуск локального daemon запрещён, не ослаблять ограничения. В данной рабочей среде возможна автономная компиляция Kotlin 2.1.20 с Compose plugin, кэшированными библиотеками и D8, отдельная упаковка AAPT2 и проверка JUnitCore. Это локальная проверка пробной версии. Стандартную Gradle-сборку и lint отдельно подтверждать результатами CI для ревизии кода. Передавать без ключей и сырых журналов.
+
+## Контроль плана
+
+Команда `python3 -B scripts/harness/release_contract.py` читает файлы без изменений. Она сверяет номера целей с GOALS.md, наличие E0–E9, отсутствие дублей, допустимые состояния и ссылки на файлы доказательств внутри проекта. При завершении этой беты `python3 -B scripts/harness/release_contract.py --ready` дополнительно требует VERIFIED по каждому пункту. Неполная проверка возвращает код 1. Содержимое доказательств и соответствие фактическому APK проверяет человек или независимый проверяющий. Один успешный запуск скрипта не подтверждает качество программы.
+
+## Повтор на эмуляторе
+
+Фильтры классов изменяют только область Android-проверки. Для сценариев поиска нужна видимая экранная клавиатура. На выделенном эмуляторе включить её вывод при аппаратной клавиатуре. Пример проверки раздела «Храм» из корня проекта приведён ниже.
+
+```sh
+./gradlew --no-daemon connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=ru.liturgyguide.ui.ChurchDiscoveryScreenTest,ru.liturgyguide.ui.ChurchReadingEntryTest,ru.liturgyguide.ui.ChurchVisitFlowTest,ru.liturgyguide.ui.ChurchSearchUxTest
+```
+
+Дождаться завершения всех 41 проверок. Этот набор и набор снимков пересекаются. Складывать их как уникальные сценарии нельзя. При отказе сохранить первый отчёт, сверить результат каждого теста, состояние устройства и показ клавиатуры. Отдельно указать прерванные сценарии. Не перезаписывать первую ошибку повтором.
