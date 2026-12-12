@@ -1,0 +1,26 @@
+{
+  "mode": "synthetic_offsets_on_public_catalog",
+  "device_measurement": false,
+  "catalog": "app/src/main/assets/discovery/churches-ru.json",
+  "sha256": "3002f107dc408eec1fcebd31d53d9373b9ac5af6f1fcaf5094d35615e9abc31d",
+  "matches_baseline": true,
+  "dump_timestamp": "2026-11-10T21:21:39Z",
+  "records": 13511,
+  "target_id": "osm:way:484755695",
+  "radius_m": 3000,
+  "synthetic_start_north_of_target_m": 100,
+  "cases": [
+    {
+      "synthetic_shift_south_m": 0,
+      "target_distance_m": 100.0,
+      "target_rank_one_based": 1,
+      "candidates": 158
+    },
+    {
+      "synthetic_shift_south_m": 1300,
+      "target_distance_m": 1200.0,
+      "target_rank_one_based": 69,
+      "candidates": 185
+    }
+  ]
+}
