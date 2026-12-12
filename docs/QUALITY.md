@@ -1,6 +1,6 @@
 # Приёмка Android
 
-Для 1.3.0-beta02 основа и границы среды описаны в [аудите](../harness/context/1.3-beta02-audit.md). Из корня репозитория с JDK 17, Android SDK 35 и Build Tools 34.0.0, через проверенный Wrapper 8.7.
+В 1.3.0-beta03 используем [дизайн-аудит](../verification/v1.3-beta03/DESIGN_AUDIT.md) и [результаты Android](../verification/v1.3-beta03/VISUAL_QA.md). Для 1.3.0-beta02 основа и границы среды описаны в [аудите](../harness/context/1.3-beta02-audit.md). Из корня репозитория с JDK 17, Android SDK 35 и Build Tools 34.0.0, через проверенный Wrapper 8.7.
 
 ```sh
 git status --short --branch

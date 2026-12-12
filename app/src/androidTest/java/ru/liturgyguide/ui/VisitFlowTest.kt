@@ -436,6 +436,7 @@ class VisitFlowTest {
             val pairs = listOf(c.onPrimary to c.primary, c.primary to c.primaryContainer,
                 c.onSurface to c.surface, c.onSurfaceVariant to c.surfaceContainerLow,
                 c.secondary to c.surfaceContainerLow, c.onPrimaryContainer to c.primaryContainer,
+                c.onSecondary to c.secondary, c.secondary to c.background,
                 c.onSecondaryContainer to c.secondaryContainer, c.primary to c.surfaceContainerLow,
                 c.onSurfaceVariant to c.primaryContainer, c.secondary to c.primaryContainer)
             for ((text, background) in pairs) {

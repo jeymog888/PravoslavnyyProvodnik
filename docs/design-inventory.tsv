@@ -813,12 +813,12 @@ ServiceDayHeader.kt	tag	"today_toggle_dark"	54
 ServiceDayHeader.kt	tag	tag	64
 ServiceDayHeader.kt	tag	"change_church"	67
 ServiceDayHeader.kt	tag	tag + if (day == today) "_today" else "_tomorrow"	100
-ServiceDayHeader.kt	tag	"${tag}_calendar"	111
+ServiceDayHeader.kt	tag	"${tag}_calendar"	114
 ServiceDayHeader.kt	control	IconButton	54
-ServiceDayHeader.kt	control	onClick	68
-ServiceDayHeader.kt	control	DatePickerDialog	125
-ServiceDayHeader.kt	control	TextButton	127,134
-ServiceDayHeader.kt	control	DatePicker	135
+ServiceDayHeader.kt	control	onClick	68,113
+ServiceDayHeader.kt	control	DatePickerDialog	128
+ServiceDayHeader.kt	control	TextButton	130,137
+ServiceDayHeader.kt	control	DatePicker	138
 ServiceScreen.kt	compose	ServiceScreen	118
 ServiceScreen.kt	compose	BookContextDisclosure	595
 ServiceScreen.kt	compose	BookMeaning	610

@@ -124,6 +124,8 @@ class BookClueNavigationTest {
                 .assertIsDisplayed().fetchSemanticsNode().config[SemanticsProperties.Text].single()
             assertEquals(edition.blocks.single { it.id == target.blockId }.original, text.text)
             val highlighted = text.spanStyles.single { it.end > it.start }
+            assertEquals(LightColors.secondary, highlighted.item.background)
+            assertEquals(LightColors.onSecondary, highlighted.item.color)
             assertEquals("со страхом божиим и верою приступите",
                 BookText.normalized(text.text.substring(highlighted.start, highlighted.end)))
         }

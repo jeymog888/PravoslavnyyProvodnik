@@ -81,7 +81,7 @@ internal fun SelectedChurchRow(church: Parish, tag: String, onChange: () -> Unit
                         Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Icon(Icons.Default.SwapHoriz, "Сменить храм", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -108,9 +108,12 @@ internal fun ServiceDays(today: LocalDate, selected: LocalDate, tag: String, int
             color = if (custom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
             contentColor = if (custom) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
             modifier = Modifier.sizeIn(minWidth = GuideMetrics.target, minHeight = GuideMetrics.target)
-                .semantics { this.selected = custom }.testTag("${tag}_calendar")) {
+                .semantics {
+                    this.selected = custom
+                    if (custom) onClick(label = "Выбрать дату", action = null)
+                }.testTag("${tag}_calendar")) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.CalendarMonth, "Выбрать дату", Modifier.size(22.dp))
+                Icon(Icons.Default.CalendarMonth, if (custom) null else "Выбрать дату", Modifier.size(22.dp))
                 if (custom) {
                     val format = if (selected.year == today.year) readingDateFormat
                         else DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))

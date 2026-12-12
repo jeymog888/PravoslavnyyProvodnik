@@ -1848,8 +1848,8 @@ private fun BookTextBlock(book: ServiceBook, block: BookBlock, mode: BookReading
                 modifier = Modifier.testTag("book_feoria_translation_${block.id}"))
         val text = if (mode == BookReadingMode.RUSSIAN) effectiveRussian ?: block.original else block.original
         // A colour span preserves the edition, source offsets and measured line breaks.
-        val marker = MaterialTheme.colorScheme.secondaryContainer
-        val markedInk = MaterialTheme.colorScheme.onSecondaryContainer
+        val marker = MaterialTheme.colorScheme.secondary
+        val markedInk = MaterialTheme.colorScheme.onSecondary
         val passage = remember(text, markedWords, marker, markedInk) {
             if (markedWords == null || markedWords.isEmpty() || markedWords.first < 0 || markedWords.last >= text.length)
                 AnnotatedString(text)

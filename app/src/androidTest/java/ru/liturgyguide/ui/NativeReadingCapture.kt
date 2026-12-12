@@ -1,9 +1,13 @@
 package ru.liturgyguide.ui
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
+import android.view.inspector.WindowInspector
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Opt-in diagnostics on an isolated preview emulator only. Compose captureToImage omits
@@ -20,6 +24,20 @@ internal fun captureReadingScreen(name: String) {
     instrumentation.waitForIdleSync()
     // Separate modal windows can reach Compose idle before the compositor presents
     // them on a busy emulator. Let window events settle before sampling the frame.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val frame = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            val root = WindowInspector.getGlobalWindowViews().lastOrNull {
+                it.isShown && it.isHardwareAccelerated && it.hasWindowFocus()
+            }
+            if (root == null) frame.countDown()
+            else {
+                root.viewTreeObserver.registerFrameCommitCallback { frame.countDown() }
+                root.invalidate()
+            }
+        }
+        check(frame.await(8, TimeUnit.SECONDS)) { "No committed preview frame for $name" }
+    }
     SystemClock.sleep(600)
     try { automation.waitForIdle(300L, 2000L) } catch (_: java.util.concurrent.TimeoutException) {
         instrumentation.waitForIdleSync()

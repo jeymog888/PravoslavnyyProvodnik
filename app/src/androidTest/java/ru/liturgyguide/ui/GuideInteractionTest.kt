@@ -81,13 +81,16 @@ class GuideInteractionTest {
                 }
             }
         }
-        compose.onNodeWithTag("sample_calendar").assertIsSelected().assertTextContains("2 января 2027")
+        val calendar = compose.onNodeWithTag("sample_calendar").assertIsSelected()
+            .assertTextContains("2 января 2027").assertHasClickAction()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        assertEquals("Выбрать дату", calendar.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText("Сегодня", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         assertEquals(1.3f, results.single().layoutInput.density.fontScale, .001f)
         compose.onNodeWithTag("sample_tomorrow").assertIsNotSelected().performClick().assertIsSelected()
-        compose.onNodeWithTag("sample_calendar").assertIsNotSelected()
+        compose.onNodeWithTag("sample_calendar").assertIsNotSelected().assertContentDescriptionEquals("Выбрать дату")
         compose.runOnIdle { assertEquals(today.plusDays(1), day.value) }
     }
 }
