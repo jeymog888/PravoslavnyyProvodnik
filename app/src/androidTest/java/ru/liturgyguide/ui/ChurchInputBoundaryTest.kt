@@ -6,7 +6,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.pressKey
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
 import org.junit.Rule
@@ -137,17 +140,23 @@ class ChurchInputBoundaryTest {
         reopenCard()
     }
 
+    private fun backInSheet() {
+        // A fresh modal owns focus after returning from the site. Espresso's
+        // default root can still point at the unfocused Activity at this point.
+        compose.onNodeWithTag("church_visit_sheet").assertIsDisplayed()
+        onView(isRoot()).inRoot(isDialog()).perform(pressKey(android.view.KeyEvent.KEYCODE_BACK))
+        compose.waitForIdle()
+    }
+
     @Test fun titleArrowAndSystemBackReturnOneLevelWithoutRepeatingTheSiteRequest() {
         startVisit()
         compose.onNodeWithTag("visit_back").performClick()
         readSite()
-        pressBack()
-        compose.waitForIdle()
+        backInSheet()
         compose.onNodeWithTag("visit_back").assertDoesNotExist()
         compose.onNodeWithTag("visit_close").assertIsDisplayed()
         compose.onNodeWithTag("visit_find").performScrollTo().assertIsDisplayed()
-        pressBack()
-        compose.waitForIdle()
+        backInSheet()
         reopenCard()
     }
 }
