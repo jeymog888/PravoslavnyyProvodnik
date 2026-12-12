@@ -42,8 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -340,14 +338,6 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     var meaningOpening by remember(meaningOwner) { mutableStateOf(false) }
     var meaningReturnAnchor by remember(meaningOwner) { mutableStateOf<BookMeaningPresentationAnchor?>(null) }
     var meaningReturnRevision by remember(meaningOwner) { mutableIntStateOf(-1) }
-    val meaningFocus = remember { FocusRequester() }
-    // A keyboard may be connected while the reader is operated entirely by touch.
-    // Restore only the button that actually owned focus, and only while it is placed.
-    var meaningButtonFocused by remember { mutableStateOf(false) }
-    var meaningCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val meaningTarget = Modifier.focusRequester(meaningFocus)
-        .onFocusChanged { meaningButtonFocused = it.isFocused }
-        .onGloballyPositioned { meaningCoordinates = it }
     val inputModeManager = LocalInputModeManager.current
     var meaningFocusReturnRequested by remember(meaningOwner) { mutableStateOf(false) }
     var microphoneFirst by remember { mutableStateOf(false) }
@@ -790,7 +780,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         meaningFocusReturnRequested = false
         meaningOpening = true
         val owner = meaningOwner
-        val returnKeyboardFocus = meaningButtonFocused && inputModeManager.inputMode == InputMode.Keyboard
+        val returnKeyboardFocus = inputModeManager.inputMode == InputMode.Keyboard
         scope.launch {
             try {
                 list.stopScroll()
@@ -1062,6 +1052,29 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         returnDedicationSource = { returnDedicationSource() }, reopenActive = { reopenActive() })
     val eventState = remember(meaningOwner) { mutableStateOf(events) }
     eventState.value = events
+    // The full and compact toolbars use different subcompositions. Bind the request
+    // to the lifetime of the actual button, not to the longer-lived reader screen.
+    val meaningTarget: @Composable () -> Modifier = {
+        val requester = remember { FocusRequester() }
+        var placed by remember { mutableStateOf(false) }
+        val ready = meaningFocusReturnRequested && placed && !positioning && !targetUnresolved &&
+            !meaningOpening && meaningSession == null && !superseded && sheet == null
+        LaunchedEffect(meaningOwner, ready) {
+            if (ready && view.awaitReaderWindowFocus()) {
+                withFrameNanos { }
+                if (meaningFocusReturnRequested && latestMeaningOwner === meaningOwner) {
+                    if (view.isAttachedToWindow && view.hasWindowFocus() && inputModeManager.inputMode == InputMode.Keyboard &&
+                        meaningSession == null && !meaningOpening && sheet == null && !superseded &&
+                        !positioning && !targetUnresolved) requester.requestFocus()
+                    meaningFocusReturnRequested = false
+                }
+            }
+        }
+        Modifier.focusRequester(requester).onGloballyPositioned { placed = true }
+    }
+    LaunchedEffect(sheet, superseded) {
+        if (sheet != null || superseded) meaningFocusReturnRequested = false
+    }
     val currentEvents by eventState
     val acceptCalendarUpdate: () -> Unit = { currentEvents.acceptUpdate() }
     val chooseDedication: () -> Unit = { currentEvents.openDedication() }
@@ -1331,24 +1344,6 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             }
         }
     }
-    }
-    LaunchedEffect(meaningOwner, meaningFocusReturnRequested, positioning, targetUnresolved,
-        meaningOpening, meaningSession, sheet, superseded) {
-        if (sheet != null || superseded) {
-            meaningFocusReturnRequested = false
-            return@LaunchedEffect
-        }
-        if (!meaningFocusReturnRequested || positioning || targetUnresolved || meaningOpening ||
-            meaningSession != null) return@LaunchedEffect
-        // Scaffold and BoxWithConstraints subcompose the enabled button during measure.
-        // The parent effect can start before that pass or inside Android's focus callback.
-        if (!view.awaitReaderWindowFocus()) return@LaunchedEffect
-        withFrameNanos { }
-        if (meaningFocusReturnRequested && view.hasWindowFocus() && latestMeaningOwner === meaningOwner &&
-            meaningSession == null && sheet == null && !superseded && !positioning && !targetUnresolved && !meaningOpening &&
-            inputModeManager.inputMode == InputMode.Keyboard && view.isAttachedToWindow &&
-            meaningCoordinates?.isAttached == true) meaningFocus.requestFocus()
-        meaningFocusReturnRequested = false
     }
     meaningSession?.takeIf { it.owner === meaningOwner && sheet == null && !superseded }?.let { session ->
         fun dismissMeaning() {
@@ -1736,7 +1731,7 @@ private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: Strin
 @Composable
 internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -> Unit, onOpen: () -> Unit,
     compact: Boolean = false, iconOnly: Boolean = false, meaningEnabled: Boolean = true,
-    meaningTarget: Modifier = Modifier, meaningIconOnly: Boolean = iconOnly, modifier: Modifier = Modifier,
+    meaningTarget: @Composable () -> Modifier = { Modifier }, meaningIconOnly: Boolean = iconOnly, modifier: Modifier = Modifier,
     dense: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     val density = LocalDensity.current
@@ -1784,7 +1779,7 @@ internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -
                     }
                 }
                 val meaningModifier = Modifier.testTag("book_mode_meaning")
-                    .then(meaningTarget)
+                    .then(meaningTarget())
                 if (meaningIconOnly) IconButton(onClick = { onSelect(BookReadingMode.MEANING) }, enabled = meaningEnabled,
                     modifier = meaningModifier.size(48.dp)) { Icon(Icons.Default.Info, "Смысл этого места") }
                 else OutlinedButton(onClick = { onSelect(BookReadingMode.MEANING) }, enabled = meaningEnabled,
@@ -1816,7 +1811,7 @@ internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                 modifier = Modifier.weight(minimumWidths.last().value).heightIn(min = 48.dp)
                     .testTag("book_mode_meaning")
-                    .then(meaningTarget)) {
+                    .then(meaningTarget())) {
                 Text("Смысл", style = style, maxLines = 1, softWrap = false, modifier = Modifier.testTag("book_mode_label_meaning"))
             }
         }
