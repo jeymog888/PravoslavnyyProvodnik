@@ -1675,7 +1675,8 @@ internal fun bookPartAction(kind: WorshipKind): String = when (kind) {
 @Composable
 private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: String?, short: Boolean, dense: Boolean,
     modifier: Modifier, onClick: () -> Unit) {
-    val titleStyle = if (dense) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall
+    val titleStyle = if (dense) MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp)
+        else MaterialTheme.typography.titleSmall
     val captionStyle = MaterialTheme.typography.labelSmall
     val density = LocalDensity.current
     val minimum = with(density) {
@@ -1684,7 +1685,7 @@ private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: Strin
     }
     TextButton(onClick = onClick, modifier = modifier.heightIn(min = minimum).testTag("book_order"),
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = if (short) 4.dp else 8.dp, vertical = if (dense) 2.dp else 4.dp)) {
+        contentPadding = PaddingValues(horizontal = if (short || dense) 4.dp else 8.dp, vertical = if (dense) 2.dp else 4.dp)) {
         if (short) {
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val measurer = rememberTextMeasurer()
@@ -1710,8 +1711,10 @@ private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: Strin
             }
         } else {
             Column(Modifier.weight(1f)) {
+                // Use the entire space left by the chevron. Shrinking to a rounded
+                // intrinsic width can report overflow even when two lines fit.
                 Text(title, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("book_chapter"))
+                    modifier = Modifier.fillMaxWidth().testTag("book_chapter"))
                 if (subtitle != null) Text(subtitle, style = captionStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
