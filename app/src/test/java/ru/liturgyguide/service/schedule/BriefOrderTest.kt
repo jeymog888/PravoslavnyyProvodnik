@@ -75,6 +75,13 @@ class BriefOrderTest {
         }
     }
 
+    @Test fun theCachedClauseAloneCannotBypassEvidenceChecksInHtml() {
+        for (extra in listOf("<p class='d-none'>$times</p>", "<p style='opacity:0'>$times</p>",
+            "<p>$times</p><p>Храм открыт с 9:00 до 19:00</p>")) {
+            assertNull(extra, rule("<h1>$name</h1>$extra"))
+        }
+    }
+
     @Test fun noTransferAcrossClosuresConflictsOrCancelledServices() {
         for (note in listOf("Временно закрыт на ремонт", "Храм открыт ежедневно с 8:00 до 18:00",
             "Храм открыт с 9:00 до 19:00", "Литургия в воскресенье в 10:00",

@@ -46,6 +46,35 @@ class YearlessWeekTableTest {
         assertTrue(inspect(html, today.plusWeeks(2)).events.isEmpty())
     }
 
+    @Test fun decemberFastHeadingIsOnlyACaptionAndDoesNotWidenTheWeek() {
+        val date = LocalDate.of(2026, 12, 12)
+        fun december(start: Int, number: Int) = week(start).replace("ноября", "декабря")
+            .replace("24-я", "$number-я")
+            .replace("Пятидесятнице.</p>", "Пятидесятнице.</p><p><strong>Рождественский пост.</strong></p>")
+        val html = december(7, 28) + december(14, 29)
+        val result = inspect(html, date)
+        assertTrue(result.yearInferred)
+        assertTrue(result.knownPartial)
+        assertEquals(listOf("11T08:00", "11T18:00", "12T08:00", "12T18:00", "13T08:30", "13T09:00"),
+            result.events.map { it.date.takeLast(2) + "T" + it.time })
+        assertEquals(setOf("2026-12-13T18:00"), result.withdrawnStarts)
+        assertEquals("2026-12-14", inspect(html, date.plusDays(2)).events.first().date)
+        for (invalid in listOf(
+            html.replace("пост.", "пост. Уточните изменения."),
+            html.replace("пост.", "пост. Службы нет."),
+            html.replace("пост.", "пост. В 10.00 Литургия."),
+            html.replace("<strong>", "<strong hidden>"),
+            html.replace("</strong>", "</strong><br>"),
+            html.replace("12 декабря", "13 декабря")
+        )) {
+            val rejected = inspect(invalid, date)
+            assertTrue(rejected.events.isEmpty())
+            assertTrue(rejected.withdrawnStarts.isEmpty())
+        }
+        assertTrue(inspect(week(9).replace("Пятидесятнице.</p>",
+            "Пятидесятнице.</p><p>Рождественский пост.</p>")).events.isEmpty())
+    }
+
     @Test fun archiveAndContradictoryOrHiddenEvidenceDefeatAnOtherwiseMatchingWeek() {
         val html = week(9)
         assertTrue(inspect(html, path = "archive/2015/").events.isEmpty())

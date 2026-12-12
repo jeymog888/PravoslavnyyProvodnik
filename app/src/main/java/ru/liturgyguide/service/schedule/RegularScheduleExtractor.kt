@@ -78,7 +78,12 @@ internal object RegularScheduleExtractor {
             if (otherProfileField.containsMatchIn(line)) { element.remove(); null }
             else {
                 val profile = BriefParishOrder.read(line)
-                if (profile == null) line else {
+                if (profile == null) {
+                    // A stored excerpt can be replayed as a rule. On a fresh page
+                    // the same words require the complete, verified profile above.
+                    if (BriefParishOrder.rules(line) != null) return null
+                    line
+                } else {
                     if (group.containsMatchIn(text) || profileFacts.hours != profile.doors ||
                         profileFacts.usual != profile.usual) return null
                     profile.clause

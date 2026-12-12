@@ -160,13 +160,25 @@ internal object ScheduleYearInference {
         return mapOf(table to lines)
     }
 
+    private fun weekCaption(cell: Element, month: YearMonth): Boolean {
+        if (cell.attr("colspan") != "2") return false
+        if (weekTitle.matches(cell.text())) return true
+        // Some December publications add a season on a second line. Do not ignore
+        // a cancellation, a different venue, an unlabelled date or any other tail.
+        val parts = cell.children()
+        return month.monthValue == 12 && parts.size == 2 && cell.ownText().isBlank() &&
+            parts.all { it.tagName() == "p" } && weekTitle.matches(parts[0].text()) &&
+            parts[1].text() == "Рождественский пост." &&
+            cell.text() == parts.joinToString(" ") { it.text() }
+    }
+
     private fun weekDays(table: Element, month: YearMonth): List<WeekDay>? {
         val rows = table.select("tr")
         if (rows.size !in 7..8 || !ScheduleYearlessDataCalendar.eligible(table) ||
             table.selectFirst("table table,caption,thead,tfoot,[rowspan],s,del,strike,br,script,style,img") != null) return null
         if (rows.size == 8) {
             val title = rows[0].children().singleOrNull() ?: return null
-            if (title.attr("colspan") != "2" || !weekTitle.matches(title.text())) return null
+            if (!weekCaption(title, month)) return null
         }
         val days = mutableListOf<WeekDay>()
         for (row in rows.takeLast(7)) {
