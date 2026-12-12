@@ -26,8 +26,9 @@ internal data class VisitReport(
     val phone: VisitEvidence? = null,
     val incomplete: Boolean = false,
     val closureNotice: Boolean = false,
+    val usual: VisitEvidence? = null,
 ) {
-    val hasFacts get() = hours != null || entrance != null || access != null || phone != null
+    val hasFacts get() = hours != null || entrance != null || access != null || phone != null || usual != null
 }
 
 internal fun visitSource(parish: Parish, state: InternetScheduleState?, churches: List<Parish>): VisitSource? {
@@ -128,8 +129,14 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         // A WordPress subtitle naming the rector also appears in the page title.
         // Match only the subtitle itself, never a further dedication or place of worship.
         val subtitle = Regex("(?iu)Официальный приходской сайт, по благословению настоятеля храма (?:иерея|протоиерея)(?: [а-яё-]{2,30}){0,3}")
-        val names = (headings + page.title().split('|', '—')).map { it.trim() }
-            .filterNot { subtitle.matches(it) && !Regex("(?iu)храм|церк|собор").containsMatchIn(it.substringAfter("храма ")) }
+        fun isSubtitle(text: String) = subtitle.matches(text) &&
+            !Regex("(?iu)храм|церк|собор").containsMatchIn(text.substringAfter("храма "))
+        val title = page.title()
+        if (!AllSaintsDedication.allowsTitle(parish.name, title, parish.city) {
+                isSubtitle(it) || ScheduleEntityIdentity.normalize(it) in topicByCaption
+            }) return Match.FOREIGN
+        val names = (headings + title.split('|', '—')).map { it.trim() }
+            .filterNot(::isSubtitle)
             .filter { it.length in 5..240 && ScheduleVenue.isLabel(it) }
             .filterNot { ScheduleEntityIdentity.normalize(it) in topicByCaption }
         if (names.any { !ScheduleVenue.matches(it, parish) }) return Match.FOREIGN
@@ -190,6 +197,7 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         }
         VisitReport(topics.filterValues { it !in foreign }, evidence { it.hours }.takeUnless { warning },
             evidence { it.entrance }.takeUnless { warning }, evidence { it.access }.takeUnless { warning },
-            evidence { it.schedulePhone }, incomplete || warning, closureNotice = warning)
+            evidence { it.schedulePhone }, incomplete || warning, closureNotice = warning,
+            usual = evidence { it.usual }.takeUnless { warning || incomplete })
     }
 }

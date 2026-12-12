@@ -72,7 +72,8 @@ internal object ScheduleVenue {
             (!clock.containsMatchIn(candidate) || incompleteIntroducer) &&
             // Masking a calendar memory must not hide a remaining nameless "в храме".
             // Retain that ambiguity as venue evidence; matches() still requires an identity.
-            (tokens(candidate).isNotEmpty() || hasIntroducer || candidate != source)
+            (tokens(candidate).isNotEmpty() || hasIntroducer || candidate != source ||
+                AllSaintsDedication.mentionedIn(candidate))
     }
 
     fun inlineLabel(text: String, calendarDate: LocalDate? = null, datedPreface: Boolean = false): String? {
@@ -91,6 +92,8 @@ internal object ScheduleVenue {
                     prefix.replace(shortMichaelFeast, " ") else prefix) + candidate.substring(split)
             }
         }
+        // A qualifier after a comma or parenthesis must survive until the full-name check.
+        if (AllSaintsDedication.mentionedIn(candidate) && building.containsMatchIn(candidate)) return candidate
         val parsed = slices(candidate) ?: return candidate
         if (parsed.any { !it.valid }) return candidate
         // Retain every marker, including a nameless/incomplete one: null means unscoped.
@@ -237,6 +240,7 @@ internal object ScheduleVenue {
         if (label.isNullOrBlank()) return true
         if (parish == null || label.length > 2_000) return false
         val source = parishInLegalName(label) ?: label
+        AllSaintsDedication.matches(parish.name, source, parish.city)?.let { return it }
         val parsed = slices(source) ?: return false
         if (parsed.any { !it.valid }) return false
         val ownScopes = listOfNotNull(ownIdentity(parish.name), ownIdentity(parish.shortName))

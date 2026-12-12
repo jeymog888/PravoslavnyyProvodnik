@@ -108,7 +108,7 @@ data class ScheduleSourceCandidate(
         require(OpenScheduleSiteResolver.distanceMeters(selectedLat, selectedLon, latitude, longitude) <= 650)
         // Recompute every known conflict on decode/confirmation. Tampering with the outcome cannot erase it.
         val scopeConflict = ScheduleEntityIdentity.hasExplicitConflict(parish.name, name) ||
-            !OpenScheduleSiteResolver.namesMatch(parish.name, name)
+            !OpenScheduleSiteResolver.namesMatch(parish.name, name, parish.city)
         val localityConflict = parish.city.isNotBlank() && ChildChurchRelation.city(address)?.let {
             it != ScheduleEntityIdentity.normalize(parish.city)
         } == true

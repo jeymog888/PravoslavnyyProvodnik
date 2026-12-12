@@ -45,6 +45,7 @@ internal object RegularScheduleText {
     fun parse(excerpt: String): List<Rule> {
         if (excerpt.length !in 1..RegularScheduleSnapshot.MAX_EXCERPT_LENGTH ||
             ScheduleVenue.hasUnsafeSharedInput(excerpt) || ScheduleCancellation.containsMatchIn(excerpt)) return emptyList()
+        BriefParishOrder.rules(excerpt)?.let { return it }
         val content = excerpt.replaceFirst(fieldLabel, "").replace(wholeHour) { "в " + it.groupValues[1] + ":00" }
         val matches = cycle.findAll(content).toList()
         if (matches.isEmpty() || matches.size > 7) return emptyList()

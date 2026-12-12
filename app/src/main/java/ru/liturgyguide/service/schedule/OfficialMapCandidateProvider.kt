@@ -87,7 +87,7 @@ class OfficialMapCandidateProvider(
                         // Grammatical or liturgical wording differences are not negative evidence.
                         // Only independently explicit, mutually exclusive variants reject a short title.
                         if (definiteDedicationConflict(wantedDedication, publishedDedication)) continue
-                        val titleMatches = OpenScheduleSiteResolver.namesMatch(parish.name, publishedName)
+                        val titleMatches = OpenScheduleSiteResolver.namesMatch(parish.name, publishedName, parish.city)
                         val dedicationMatches = wantedDedication != null && wantedDedication == publishedDedication &&
                             ScheduleEntityIdentity.scope(parish.name) == ScheduleEntityScope.CHURCH &&
                             publishedScope == ScheduleEntityScope.CHURCH
@@ -96,7 +96,7 @@ class OfficialMapCandidateProvider(
                         val name = if (!titleMatches) "$publishedName [$mainDedication]" else publishedName
                         // Some literal abbreviations still cannot pass the existing candidate contract.
                         // Missing lexical evidence is not a conflict or permission to change that contract.
-                        if (!OpenScheduleSiteResolver.namesMatch(parish.name, name)) continue
+                        if (!OpenScheduleSiteResolver.namesMatch(parish.name, name, parish.city)) continue
                         val address = field("Адрес").take(500)
                         val mail = field("E-mail").lowercase().take(254)
                         val siteRows = content.select("li").filter { row -> row.children().firstOrNull {
@@ -210,7 +210,14 @@ class OfficialMapCandidateProvider(
         require(mail.matches(Regex("[^\\s@]{1,64}@[^\\s@]{1,190}\\.[a-zA-Z]{2,20}")))
         val home = get(source, 524_288)
         val page = complete(home)
-        require(OpenScheduleSiteResolver.namesMatch(parish.name, page.title() + " " + page.select("h1").text()))
+        if (AllSaintsDedication.mentionedIn(parish.name)) {
+            // The title and H1 often repeat the same full name. Check each independently
+            // so that a correct heading cannot hide a conflicting dedication or city.
+            val names = (listOf(page.title()) + page.select("h1").eachText()).filter(String::isNotBlank)
+            require(names.isNotEmpty() && names.all { OpenScheduleSiteResolver.namesMatch(parish.name, it, parish.city) })
+        } else {
+            require(OpenScheduleSiteResolver.namesMatch(parish.name, page.title() + " " + page.select("h1").text()))
+        }
         val links = page.select("a[href]").filter {
             ScheduleEntityIdentity.normalize(it.text()) in setOf("контакты", "контактная информация")
         }.mapNotNull { ScheduleUrl.publicSource(it.absUrl("href")) }

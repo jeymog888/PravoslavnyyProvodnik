@@ -46,6 +46,7 @@ internal object RegularScheduleExtractor {
         val body = copy.selectFirst("main,[role=main]") ?: copy.body()
         val labels = copy.select(headings).map { RegularScheduleText.normalized(it.text()) }
         val head = RegularScheduleText.normalized(copy.title())
+        if (!AllSaintsDedication.allowsTitle(parish.name, head, parish.city)) return null
         if ((labels + head).any { (dedicated.containsMatchIn(it) && dated.containsMatchIn(it)) ||
                 group.containsMatchIn(it) || it.contains("архив", ignoreCase = true) }) return null
         if ((labels + head.split('|')).any { label ->
@@ -69,10 +70,20 @@ internal object RegularScheduleExtractor {
         val potential = candidates - containers
         val text = RegularScheduleText.normalized(body.text())
         if (text.length > 100_000 || inactive.containsMatchIn(text) || ScheduleCancellation.containsMatchIn(text)) return null
-        // A neighbouring exception, inline building, or a dated qualifier changes a general rule.
+        // A short profile must pass the same visibility, conflict and opening-hour
+        // checks as the visit card before dropping the surrounding text. Run once.
+        val profileFacts by lazy(LazyThreadSafetyMode.NONE) { ParishVisitFacts.extract(html) }
         val statements = potential.mapNotNull { element ->
             val line = RegularScheduleText.normalized(element.text())
-            if (otherProfileField.containsMatchIn(line)) { element.remove(); null } else line
+            if (otherProfileField.containsMatchIn(line)) { element.remove(); null }
+            else {
+                val profile = BriefParishOrder.read(line)
+                if (profile == null) line else {
+                    if (group.containsMatchIn(text) || profileFacts.hours != profile.doors ||
+                        profileFacts.usual != profile.usual) return null
+                    profile.clause
+                }
+            }
         }
         // Check the whole visible context too. A condition in the parent of a nested list
         // (e.g. "кроме праздников" in an inline span) is not one of its leaf statements.

@@ -262,7 +262,7 @@ class OpenScheduleSiteResolver(private val transport: ScheduleTransport,
         val url = "https://ru.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=0&gsrlimit=5&prop=coordinates%7Cpageprops&gsrsearch=${encode(query)}"
         val candidates = pages(json(url)).mapNotNull { page ->
             val title = page.string("title") ?: return@mapNotNull null
-            if (!namesMatch(parish.name, title)) return@mapNotNull null
+            if (!namesMatch(parish.name, title, parish.city)) return@mapNotNull null
             if (!ScheduleEntityIdentity.compatible(parish.name, title)) return@mapNotNull null
             val coordinate = page.getAsJsonArray("coordinates")?.firstOrNull()?.asJsonObject ?: return@mapNotNull null
             val lat = coordinate.get("lat")?.asDouble ?: return@mapNotNull null
@@ -349,7 +349,8 @@ class OpenScheduleSiteResolver(private val transport: ScheduleTransport,
         private val common = setOf("храм", "храме", "церк", "собор", "монас", "свято", "святы", "свято", "свят", "препо", "имени", "право", "русск", "мужск", "женск", "москов", "москв")
         internal fun nameTokens(text: String): Set<String> = Regex("[а-яёa-z]{3,}").findAll(text.lowercase(Locale.ROOT))
             .map { it.value.replace('ё', 'е').take(5) }.filter { token -> token != "при" && common.none { token.startsWith(it) } }.toSet()
-        internal fun namesMatch(selected: String, candidate: String): Boolean {
+        internal fun namesMatch(selected: String, candidate: String, city: String? = null): Boolean {
+            if (AllSaintsDedication.matches(selected, candidate, city) == false) return false
             val wanted = nameTokens(selected)
             val found = nameTokens(candidate)
             if (wanted.isEmpty() || found.isEmpty()) return false

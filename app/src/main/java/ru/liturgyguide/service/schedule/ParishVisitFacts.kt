@@ -11,7 +11,8 @@ internal data class ParishVisitFacts(
     val hours: String? = null,
     val entrance: String? = null,
     val access: String? = null,
-    val schedulePhone: String? = null
+    val schedulePhone: String? = null,
+    val usual: String? = null
 ) {
     companion object {
         fun extract(document: Document): ParishVisitFacts {
@@ -45,6 +46,9 @@ private val cancelledService = Regex("(?iu)^\\*? ?(?:(?:на время|во в�
     "(?:по будням |по выходным )?(?:может )?отмен(?:яться|яется|ена)\\b")
 private val visitTerms = Regex("(?iu)\\b(?:храм|собор|церк|вход|доступ|посещ|откр|закр|работ|режим|график|перерыв|с \\d|до \\d)" +
     "|\\d ?[–—-] ?\\d|[;!?]|\\. ")
+private val historyOfFloors = Regex("(?iu)^краткая историческая справка:.*нижний храм.*верхний храм")
+private val serviceInHistory = Regex("(?iu)литурги|служб|служен|исповед|[0-9]{1,2}[:.][0-9]{2}|отмен|\\bвременно|по будням|по выходным|переход|час[аы]? работы")
+private val conflictingTime = Regex("(?iu)литурги[а-яё]*.{0,50}[0-9]|[0-9].{0,30}литурги|отмен|исключен|изменени[яе] в расписании")
 private val qualifiedHours = Regex("(?iu)^(?:(?:режим|часы|время) работы (?:храма|собора|церкви)|(?:храм|собор|церковь) (?:открыт|работает))")
 private const val clock = "([0-9]{1,2})(?:[:.]([0-9]{2}))?"
 private val hoursPattern = Regex("(?iu)(?:храм открыт|собор открыт|церковь открыта|(?:режим|часы|время) работы храма:) " +
@@ -83,7 +87,7 @@ private class VisitPage {
 
     // Keep inline emphasis and links together. Never join separate blocks or consult
     // invisible href text for a number. Bound traversal before doing any text matching.
-    fun read(node: Node, depth: Int = 0): Boolean {
+    fun read(node: Node, depth: Int = 0, inHistory: Boolean = false): Boolean {
         if (++nodes > 12000 || depth > 48 || lines.size > 2000) return false
         if (node is TextNode) {
             val text = node.wholeText
@@ -101,13 +105,20 @@ private class VisitPage {
                 node.attr("aria-hidden").equals("true", true) || node.attr("role").lowercase() in ignoredRoles ||
                 ignoredBox.containsMatchIn("$id $boxClasses".replace(spaces, " ")) ||
                 invisible.containsMatchIn(style.replace(spaces, " "))) return true
+            val historyField = inHistory || (tag == "li" && node.childrenSize() == 2 &&
+                node.child(0).normalName() == "span" && node.child(0).text() == "Краткая историческая справка:" &&
+                node.child(1).normalName() == "span")
+            if (inHistory && tag == "br") {
+                row.append(' ')
+                return true
+            }
             val boundary = node.tag().isBlock || tag == "br" || tag == "td" || tag == "th"
             if (boundary) finishLine()
             if (tag == "a") {
                 val href = node.attr("href").trim()
                 if (href.startsWith("tel:", true)) phoneLink = if (phoneLink != null) "" else russianPhone(href.drop(4)) ?: ""
             }
-            for (i in 0 until node.childNodeSize()) if (!read(node.childNode(i), depth + 1)) return false
+            for (i in 0 until node.childNodeSize()) if (!read(node.childNode(i), depth + 1, historyField)) return false
             if (boundary) finishLine()
         }
         return true
@@ -138,17 +149,39 @@ private class VisitPage {
 
     fun facts(): ParishVisitFacts {
         finishLine()
-        if (names.size > 1 || lines.any { venue.containsMatchIn(it) || otherBuilding.containsMatchIn(it) })
-            return ParishVisitFacts()
+        if (names.size > 1 || lines.any(otherBuilding::containsMatchIn)) return ParishVisitFacts()
+        val venues = lines.filter(venue::containsMatchIn)
+        // A historical description of two floors is never evidence for one of them.
+        // Keep only an explicitly labelled parish-wide note, with no projected event,
+        // phone, directions or building-specific opening hours.
+        val history = venues.singleOrNull()?.takeIf {
+            it.length <= 6_000 && historyOfFloors.containsMatchIn(it) && !serviceInHistory.containsMatchIn(it)
+        }
+        if (venues.isNotEmpty() && history == null) return ParishVisitFacts()
         val phone = phones.singleOrNull()?.takeUnless { badPhone }
-        if (lines.any(closure::containsMatchIn)) return ParishVisitFacts(schedulePhone = phone)
-        val hours = if (lines.any(::mayLimitOpening)) null else
-            lines.filter(qualifiedHours::containsMatchIn).distinct().singleOrNull()?.let(::hours)
+        if (lines.any(closure::containsMatchIn)) return ParishVisitFacts(schedulePhone = phone.takeIf { history == null })
+        // An annual dedication label is not an exception to opening hours. Do not ignore
+        // text after the label, or any separate restriction on this or another page.
+        val profile = lines.singleOrNull { it.startsWith("Расписание богослужений (общее кратко)", true) }
+        val brief = profile?.let(BriefParishOrder::read)
+        val limits = if (brief == null) lines else lines.filterNot { it == profile || it == history }
+            .map { it.removePrefix("Престольные праздники:") }
+        val restricted = limits.any(::mayLimitOpening) || (brief != null && limits.any {
+            ScheduleCancellation.containsMatchIn(it) || conflictingTime.containsMatchIn(it)
+        })
+        val hours = if (restricted) null else
+            (lines.filter(qualifiedHours::containsMatchIn) + listOfNotNull(brief?.doors))
+                .distinct().singleOrNull()?.let(::hours)
+        if (history != null) {
+            if (hours == null || brief == null) return ParishVisitFacts()
+            return ParishVisitFacts(usual = "${brief.usual}. В объявлении прихода сказано «${brief.doors}». " +
+                "Уточните, где будет служба, в верхнем или нижнем храме.")
+        }
         val excerpts = lines.filter { it.length <= 400 }
         return ParishVisitFacts(hours, excerpts.mapNotNull(::entrance).distinct().singleOrNull(),
             excerpts.map { it.substringBefore(". Социальная служба храма") }.filter { it.length <= 110 && accessStatement.matches(it) }.map {
                 it.replace("ведет", "ведёт").replaceFirstChar { c -> c.uppercase() }
-            }.distinct().singleOrNull(), phone)
+            }.distinct().singleOrNull(), phone, brief?.usual?.takeIf { hours != null })
     }
 
     private fun mayLimitOpening(line: String): Boolean {

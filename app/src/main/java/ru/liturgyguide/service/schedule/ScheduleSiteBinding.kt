@@ -31,6 +31,8 @@ data class ScheduleSiteBinding(
                 ScheduleBindingMethod.PUBLISHER_GEOMETRY_CHAIN) || siteUrl == website) &&
             (method in setOf(ScheduleBindingMethod.EXACT_MAP_LINK, ScheduleBindingMethod.CHILD_CHURCH_OWN_SITE) ||
                 ScheduleEntityIdentity.compatible(parish.name, matchedName, matchedScope)) &&
+            (method != ScheduleBindingMethod.ARTICLE_SCOPE ||
+                AllSaintsDedication.matches(parish.name, matchedName, parish.city) != false) &&
             (if (method == ScheduleBindingMethod.DIRECTORY_OWN_CONTACT)
                 officialContactProof?.validFor(parish, this) == true
             else officialContactProof == null) &&
