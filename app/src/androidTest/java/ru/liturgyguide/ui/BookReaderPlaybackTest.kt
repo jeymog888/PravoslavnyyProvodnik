@@ -341,7 +341,10 @@ class BookReaderPlaybackTest {
                 assertTrue(get(layouts))
                 val layout = layouts.single()
                 assertEquals(1, layout.lineCount)
-                assertFalse("Chapter label must fit the measured width", layout.hasVisualOverflow)
+                assertFalse("Chapter label must fit: $expected, size=${layout.size}, " +
+                    "paragraph=${layout.multiParagraph.width}×${layout.multiParagraph.height}, " +
+                    "line=${layout.getLineRight(0)}×${layout.getLineBottom(0)}, limits=${layout.layoutInput.constraints}",
+                    layout.hasVisualOverflow)
                 assertFalse("The short window must not leave only an ellipsis", layout.isLineEllipsized(0))
                 assertEquals(expected.length, layout.getLineEnd(0, visibleEnd = true))
             }

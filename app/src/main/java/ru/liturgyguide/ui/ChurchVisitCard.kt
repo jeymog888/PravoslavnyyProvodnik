@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,7 +96,7 @@ private fun VisitRow(label: String, icon: ImageVector, tag: String, note: String
                 if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             when (target) {
-                VisitTarget.OUTSIDE -> Icon(Icons.Default.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                VisitTarget.OUTSIDE -> Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp))
                 VisitTarget.INSIDE -> Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp))
@@ -134,11 +135,11 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
         finished = current
     }
     val goBack: (() -> Unit)? = if (read) ({ read = false }) else null
-    GuideModalSheet(goBack ?: onClose) {
+    val scroll = rememberScrollState()
+    val moreScroll = rememberScrollState()
+    val content: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp)) {
             SheetTitle(if (read) "На сайте прихода" else "О храме", onClose, "visit_close", goBack)
-            val scroll = rememberScrollState()
-            val moreScroll = rememberScrollState()
             Column(Modifier.fillMaxWidth().weight(1f, fill = false)
                 .verticalScroll(if (read) moreScroll else scroll).testTag("visit_scroll").padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -178,8 +179,12 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                         }
                     }
                     TextButton(onClick = { open(source.url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("visit_open_source")) { Text(if (link.kind == ChurchLinkKind.SITE) "Открыть сайт прихода"
-                            else "Открыть страницу прихода") }
+                        .testTag("visit_open_source")) {
+                        Text(if (link.kind == ChurchLinkKind.SITE) "Открыть сайт прихода"
+                            else "Открыть страницу прихода", Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+                    }
                 } else {
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -218,6 +223,18 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
             }
         }
     }
+    // Material has already hidden this sheet on a swipe or system Back. Reopen just the
+    // parent level, keeping both scroll anchors and the request outside the modal's lifetime.
+    // The title arrow changes content in place and the close button always leaves both levels.
+    var presentation by remember { mutableIntStateOf(0) }
+    key(presentation) {
+        GuideModalSheet(onDismiss = {
+            if (read) {
+                read = false
+                presentation++
+            } else onClose()
+        }, modifier = Modifier.testTag("church_visit_sheet"), content = content)
+    }
 }
 
 @Composable
@@ -248,7 +265,10 @@ private fun VisitFacts(report: VisitReport, open: (String) -> Unit) {
             sources.forEachIndexed { index, page ->
                 TextButton(onClick = { open(page) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .testTag("visit_proof_$index")) {
-                    Text(if (sources.size == 1) "Сверить с оригиналом" else "Источник ${index + 1} из ${sources.size}")
+                    Text(if (sources.size == 1) "Сверить с оригиналом" else "Источник ${index + 1} из ${sources.size}",
+                        Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
                 }
             }
         }

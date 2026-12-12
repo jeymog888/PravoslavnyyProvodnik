@@ -2,7 +2,12 @@ package ru.liturgyguide.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -20,23 +25,29 @@ internal fun EveningServiceChoice(occurrence: BookJourneyContext, onDismiss: () 
     onSelect: (WorshipKind) -> Unit) {
     val date = remember(occurrence.civilDate) { LocalDate.parse(occurrence.civilDate)
         .format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        GuideSheetSystemBars()
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 600.dp).testTag("evening_service_choice"),
-            contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            item { Text("Какой текст открыть?", style = MaterialTheme.typography.headlineSmall) }
-            item { Text("$date · ${occurrence.time}\n${occurrence.title}", style = MaterialTheme.typography.bodyMedium) }
-            item { Text("Расписание не уточняет порядок вечернего богослужения. Можно открыть один из текстов и найти место по словам. В храме могут быть дополнительные части",
+    GuideModalSheet(onDismiss) {
+        LazyColumn(Modifier.fillMaxWidth().testTag("evening_service_choice"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Какой текст открыть?", Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall)
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(GuideMetrics.target).testTag("evening_close")) {
+                        Icon(Icons.Default.Close, "Закрыть выбор текста")
+                    }
+                }
+            }
+            item { Text("$date · ${occurrence.time}\n${occurrence.title}", style = MaterialTheme.typography.titleSmall) }
+            item { Text("В расписании не указано, какие части службы будут в этот вечер. Прислушайтесь к словам.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
-                OutlinedButton(onClick = { onSelect(WorshipKind.VESPERS) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .testTag("evening_choose_vespers")) { Text("Вечерня") }
+                ServiceChoiceRow(WorshipKind.VESPERS, "Могут петь «Свете тихий…»",
+                    "evening_choose_vespers", first = true, last = false) { onSelect(WorshipKind.VESPERS) }
+                ServiceChoiceRow(WorshipKind.MATINS, "В начале долго читает один человек",
+                    "evening_choose_matins", first = false, last = true) { onSelect(WorshipKind.MATINS) }
             }
-            item {
-                OutlinedButton(onClick = { onSelect(WorshipKind.MATINS) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .testTag("evening_choose_matins")) { Text("Утреня") }
-            }
-            item { Text("После открытия нажмите \"Найти\" (значок лупы) и введите услышанные слова. Дата текстов - следующий церковный день",
+            item { Text("В тексте нажмите «Найти» и введите услышанные слова. Дата текста относится к следующему церковному дню.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }

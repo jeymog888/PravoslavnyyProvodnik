@@ -86,4 +86,19 @@ class ScheduleAgendaTest {
         assertEquals(2, displayed.publication.events.size)
         assertNotEquals(agendaServiceTag(first.service()), agendaServiceTag(first.copy(kind = "x", title = "service_block_" + first.title).service()))
     }
+
+    @Test fun exactExpiryAndLocalMidnightChangeTheDisplayedEdition() {
+        val original = requireNotNull(scheduleAgenda(church, state, now))
+        val nextDay = Instant.parse("2027-01-01T21:00:00Z")
+        val evening = requireNotNull(scheduleAgenda(church, state, nextDay.minusNanos(1)))
+        assertTrue(original.sameEdition(evening))
+        val midnight = requireNotNull(scheduleAgenda(church, state, nextDay))
+        assertEquals(listOf(second.service()), midnight.days.single().entries)
+        assertFalse(original.sameEdition(midnight))
+        val cutoff = now.plusSeconds(86400)
+        assertFalse(requireNotNull(scheduleAgenda(church, state, cutoff)).saved)
+        val expired = requireNotNull(scheduleAgenda(church, state, cutoff.plusNanos(1)))
+        assertTrue(expired.saved)
+        assertFalse(midnight.permits(expired, second.service()))
+    }
 }

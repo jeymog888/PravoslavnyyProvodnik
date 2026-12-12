@@ -129,19 +129,26 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
         }
     }
     val matches = remember(churches, query, favorites) { ChurchDirectory.search(churches, query, favorites) }
-    if (picker) ModalBottomSheet(onDismissRequest = {
+    fun closePicker() {
         onSelectionCancelled()
         churchDraft.removeState("new_church"); picker = false; adding = false; locate = false
-    },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        GuideSheetSystemBars()
+    }
+    if (picker) GuideModalSheet(::closePicker) {
         if (adding && onAddChurch != null) churchDraft.SaveableStateProvider("new_church") {
             SavedChurchForm(
                 onCancel = { onSelectionCancelled(); churchDraft.removeState("new_church"); adding = false },
                 onSave = { record -> if (onAddChurch(record)) selectChurch(record.id) else ChurchSelectionResult.FAILED })
         }
         else LazyColumn(Modifier.fillMaxWidth().imePadding().testTag("church_picker"), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { Text("Выберите храм", style = MaterialTheme.typography.headlineMedium) }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Выберите храм", Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.headlineMedium)
+                    IconButton(onClick = ::closePicker, modifier = Modifier.size(GuideMetrics.target)) {
+                        Icon(Icons.Default.Close, "Закрыть список храмов")
+                    }
+                }
+            }
             if (selectionFailed) item {
                 Text("Не удалось выбрать храм. Попробуйте еще раз", color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("church_selection_error"))
@@ -210,11 +217,9 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
             }
         }
     }
-    if (church != null && formDate != null && onSaveStart != null) ModalBottomSheet(
-        onDismissRequest = { editingDate = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        GuideSheetSystemBars()
+    if (church != null && formDate != null && onSaveStart != null) GuideModalSheet({ editingDate = null }) {
         PersonalServiceTimeForm(church = church, currentDate = currentDate, initialDate = formDate,
-            userStarts = userStarts, onCancel = { editingDate = null },
+            userStarts = userStarts, personalReadings = personalReadings, onCancel = { editingDate = null },
             onSave = { record ->
                 if (onSaveStart(record)) {
                     selectedDay = record.date
@@ -234,7 +239,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     val arrival = church?.let { arrivalSchedule(it, date, now, ownState) }
     val listState = rememberLazyListState()
     val sourceChurch = scheduleReviewParish(church, sourceReviewParish)
-    val sourceReviewOwner = sourceChurch?.let(ScheduleEntityIdentity::fingerprint)
+    val sourceReviewOwner = remember(sourceChurch) { sourceChurch?.let(ScheduleEntityIdentity::fingerprint) }
     val currentSourceReviewOwner by rememberUpdatedState(sourceReviewOwner)
     val currentSourceSearchViewKey by rememberUpdatedState(sourceSearchViewKey)
     // A review can free this view's fixed strip; a new view must render its own strip again.
@@ -271,7 +276,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     val readingBeforeSchedule = readingFirst && (!guided || hasPersonalCard || !guidance?.regular.isNullOrEmpty())
     var visit by rememberSaveable(sourceReviewOwner) { mutableStateOf(false) }
     var clarify by rememberSaveable(sourceReviewOwner, date.toString()) { mutableStateOf(false) }
-    val contacts = contactCard?.takeIf { it.id == church?.id && ScheduleEntityIdentity.fingerprint(it) == sourceReviewOwner } ?: church
+    val contactOwner = remember(contactCard) { contactCard?.let(ScheduleEntityIdentity::fingerprint) }
+    val contacts = contactCard?.takeIf { it.id == church?.id && contactOwner == sourceReviewOwner } ?: church
     val contactPhone = contacts?.phone.orEmpty().ifBlank { church?.phone.orEmpty() }
     val visitorSource = remember(sourceChurch, ownState, churches) { sourceChurch?.let { visitSource(it, ownState, churches) } }
     fun openVisit() {
@@ -332,10 +338,21 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     val showReadingChooser = churchReadingChooser(arrival?.featured, hasPersonalReading,
         onReadLiturgy != null, onReadServiceText != null, onOpenService != null,
         retainedChooser = retainedReadingControls?.get(1)?.let { it == '1' })
-    val readingEntry = churchReadingEntry(church, date, arrival?.featured,
-        showLiturgy = showReadingLiturgy, showChooser = showReadingChooser,
-        hasChooser = onReadServiceText != null, hasOpenService = onOpenService != null,
-        keepFull = retainedReadingControls != null)
+    // The suggestion sits below the schedule here. Its FULL item may have been
+    // reached without ever being the first visible row. Preserve the actual book,
+    // not the old "primary" bit, which cannot distinguish vespers from liturgy.
+    val previousPrompt = if (guided && date == currentDate) rememberReachedPrompt(
+        sourceReviewOwner, date, guidance, published = arrival?.featured != null,
+        readingFirst = arrival?.featured == null || retainedReadingControls != null, personal = hasPersonalCard
+    ) else null
+    val readingEntry = when {
+        guided && arrival?.featured != null && previousPrompt == null && !hasPersonalCard ->
+            if (onReadServiceText != null) ChurchReadingEntry.COMPACT else ChurchReadingEntry.NONE
+        else -> churchReadingEntry(church, date, arrival?.featured,
+            showLiturgy = showReadingLiturgy, showChooser = showReadingChooser,
+            hasChooser = onReadServiceText != null, hasOpenService = onOpenService != null,
+            keepFull = retainedReadingControls != null)
+    }
     val hasReadingCard = readingEntry != ChurchReadingEntry.NONE
     val scheduleItemIndex = (if (showBack) 0 else 1) + 2 +
         (if (readingBeforeSchedule) (if (hasPersonalCard) 1 else 0) + (if (hasReadingCard) 1 else 0) else 0)
@@ -470,13 +487,15 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                     (if (primaryReading) "1" else "0") + (if (showReadingChooser) "1" else "0")
                             }
                             ArrivalCard(Modifier.testTag("church_reading_card"), accent = primaryReading && !hasPersonalReading && !guided) {
-                                if (guidance != null && featured == null && onReadChoice != null && !hasPersonalReading) {
+                                if (guidance != null && (featured == null || previousPrompt != null) &&
+                                    onReadChoice != null && !hasPersonalReading) {
                                     if (date != currentDate && guidance.regular.isEmpty()) {
                                         ArrivalAction("Выбрать службу на ${date.format(readingDateFormat)}", Icons.Default.MenuBook,
                                             correct, Modifier.testTag("church_correct_service"))
                                     } else ReadingHint(guidance, date, "church", correct.takeIf { onHere == null },
-                                        onRead = { worship, evening -> onReadChoice(date, worship, evening) }, onSource = onOpenUrl)
-                                } else if (read != null && showReadingLiturgy) {
+                                        onRead = { worship, evening -> onReadChoice(date, worship, evening) },
+                                        onSource = onOpenUrl, previous = previousPrompt)
+                                } else if (!guided && read != null && showReadingLiturgy) {
                                     if (primaryReading) Button(onClick = { read(date) }, shape = MaterialTheme.shapes.small,
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("church_read_liturgy")) {
                                         Text(readingEntryLabel(date))

@@ -91,7 +91,7 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
     var name by rememberSaveable(initialRecord?.id) { mutableStateOf(initialRecord?.name.orEmpty()) }
     var city by rememberSaveable(initialRecord?.id) { mutableStateOf(initialRecord?.city ?: suggestedCity) }
     var address by rememberSaveable(initialRecord?.id) { mutableStateOf(initialRecord?.address.orEmpty()) }
-    var website by rememberSaveable(initialRecord?.id) { mutableStateOf(initialRecord?.website.orEmpty()) }
+    var website by rememberSaveable(initialRecord?.id) { mutableStateOf(initialRecord?.website.orEmpty().churchLinkDraft()) }
     var showWebsite by rememberSaveable(initialRecord?.id) { mutableStateOf(website.isNotEmpty()) }
     var timezone by rememberSaveable(initialRecord?.id) { mutableStateOf(initialRecord?.timezone ?: ZoneId.systemDefault().id) }
     var otherZone by rememberSaveable(initialRecord?.id) { mutableStateOf(false) }
@@ -118,10 +118,12 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
     val cityFocus = remember { FocusRequester() }
     val websiteFocus = remember { FocusRequester() }
     val done = KeyboardActions(onDone = { focus.clearFocus() })
-    val invalidWebsite = website.isNotBlank() && !SavedChurchCodec.isSafeWebsite(website.trim())
+    val tooLong = !imported && website.length > CHURCH_LINK_LIMIT
+    val invalidWebsite = website.isNotBlank() && !tooLong && !SavedChurchCodec.isSafeWebsite(website.trim())
     val nameError = error?.takeIf { editDetails && name.isBlank() }
     val cityError = error?.takeIf { editDetails && name.isNotBlank() && cityRequired && city.isBlank() }
-    val websiteError = error?.takeIf { nameError == null && cityError == null && !imported && showWebsite && invalidWebsite }
+    val websiteError = if (tooLong) CHURCH_LINK_TOO_LONG else
+        error?.takeIf { nameError == null && cityError == null && !imported && showWebsite && invalidWebsite }
 
     Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
         .padding(bottom = 32.dp).testTag("add_church_form"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -167,10 +169,13 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
             } else {
                 ChurchField(websiteError) {
                     OutlinedTextField(website, { value ->
-                        if (value.length <= 2048) website = value
+                        website = value.churchLinkDraft()
                         error = null
                     }, singleLine = true, label = { Text("Ссылка на расписание") },
                         placeholder = { Text("https://") }, isError = websiteError != null,
+                        trailingIcon = if (tooLong) {
+                            { ClearChurchLink { website = ""; error = null } }
+                        } else null,
                         supportingText = if (websiteError != null) null else {
                             { Text("Можно оставить пустым. Сайт проверим после выбора храма.") }
                         },
@@ -231,6 +236,7 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
         if (nameError == null && cityError == null && websiteError == null) error?.let { ChurchFormError(it) }
         Button(onClick = {
             when {
+                !imported && website.length > CHURCH_LINK_LIMIT -> websiteFocus.requestFocus()
                 name.isBlank() -> { error = "Введите название храма"; if (editDetails) nameFocus.requestFocus() }
                 cityRequired && city.isBlank() -> { error = "Укажите город или населенный пункт"; cityFocus.requestFocus() }
                 !imported && invalidWebsite -> {
@@ -252,7 +258,10 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
                     }
                 }
             }
-        }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("save_new_church")) { Text(if (imported) "Выбрать этот храм" else "Сохранить и выбрать") }
+        }, enabled = !tooLong, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 52.dp).testTag("save_new_church")) {
+            Text(if (imported) "Выбрать этот храм" else "Сохранить и выбрать")
+        }
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cancel_new_church")) { Text("Отмена") }
     }
 }

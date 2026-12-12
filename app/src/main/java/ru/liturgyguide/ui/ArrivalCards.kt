@@ -389,7 +389,13 @@ internal fun serviceKindTitle(title: String): String? {
 }
 
 internal fun serviceSourceTitle(title: String): String? = serviceKindTitle(title)?.let { heading ->
-    title.takeUnless { BookText.normalized(it) == BookText.normalized(heading) }
+    // When the source says exactly the same two things separated by a full stop,
+    // keep the original title once. Any qualifier still needs its own source line.
+    val original = BookText.normalized(title)
+    val label = BookText.normalized(heading)
+    title.takeUnless { original == label ||
+        (label == "часы и литургия" && original == "часы литургия") ||
+        (label == "вечерня и утреня" && original == "вечерня утреня") }
 }
 
 internal fun serviceActionSubtitle(title: String, detail: String): String =

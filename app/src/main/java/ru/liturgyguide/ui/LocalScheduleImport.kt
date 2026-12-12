@@ -109,8 +109,7 @@ internal fun rememberPosterImport(
             val row = selected
             val manualDay = row?.reading?.date?.let(LocalDate::parse) ?: activeDay
             val manual = onManualForDay?.let { select -> { select(manualDay) } } ?: onManual
-            ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-                GuideSheetSystemBars()
+            GuideModalSheet(::close) {
                 key(row) {
                     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("poster_sheet"),
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),

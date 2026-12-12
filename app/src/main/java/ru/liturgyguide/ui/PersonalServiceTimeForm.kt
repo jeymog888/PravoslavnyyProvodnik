@@ -24,6 +24,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ru.liturgyguide.model.Parish
+import ru.liturgyguide.model.WorshipKind
+import ru.liturgyguide.service.PersonalReading
 import ru.liturgyguide.service.UserServiceStart
 import ru.liturgyguide.service.UserServiceStartCodec
 import ru.liturgyguide.service.personalReadingTime
@@ -36,6 +38,16 @@ import java.util.Locale
 
 private val personalDateFormat = DateTimeFormatter.ofPattern("dd.MM.uuuu", Locale.ROOT)
     .withResolverStyle(ResolverStyle.STRICT)
+
+// PersonalReading.validFor has a narrower range than the calendar and UserServiceStartCodec.
+private val personalYears = 1900..2199
+
+private const val fieldLimit = 32
+
+// Show an overflow marker rather than retaining the previous value. The marker also
+// prevents a valid prefix followed by whitespace from being parsed as a usable time.
+private fun boundedField(value: String): String =
+    if (value.length > fieldLimit) value.take(fieldLimit) + "…" else value
 
 /** No normalization: an impossible date or ambiguous local time must remain visible for correction. */
 internal fun parsePersonalDate(value: String): LocalDate? =
@@ -74,14 +86,16 @@ internal fun ServiceTimeField(
     val normalized = personalReadingTime(input)
     var editing by remember { mutableStateOf(false) }
     var finished by rememberSaveable(input) { mutableStateOf(false) }
-    val issue = localIssue ?: when {
+    val issue = when {
+        input.length > fieldLimit -> "Слишком длинная запись. Введите время, например 09:30."
+        localIssue != null -> localIssue
         normalized != null || optional && input.isBlank() -> null
-        finished || input.trim().length >= 4 -> "Введите время от 00:00 до 23:59, например 09:30."
+        finished || input.trim().length >= 4 -> "Введите время от 00:00 до 23:59."
         else -> null
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(input, { if (it.length <= 32) update(it) }, label = { Text(label) },
-            singleLine = true, isError = issue != null,
+        OutlinedTextField(input, { update(boundedField(it)) }, label = { Text(label) },
+            singleLine = true, isError = issue != null, shape = MaterialTheme.shapes.small,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = {
                 if (normalized != null && localIssue == null && normalized != input) update(normalized)
@@ -124,6 +138,7 @@ internal fun PersonalServiceTimeForm(
     currentDate: LocalDate,
     initialDate: LocalDate = currentDate,
     userStarts: List<UserServiceStart>,
+    personalReadings: List<PersonalReading> = emptyList(),
     onSave: (UserServiceStart) -> Boolean,
     onRemove: ((LocalDate) -> Boolean)? = null,
     onCancel: () -> Unit
@@ -142,9 +157,19 @@ internal fun PersonalServiceTimeForm(
     val date = parsePersonalDate(dateInput)
     val existing = personalStartForDate(userStarts, church, date)
     val normalized = personalReadingTime(timeInput)
-    val record = if (date != null && normalized != null) UserServiceStart(church.id, date.toString(), normalized) else null
-    val dateError = if (date == null && (dateFinished || dateInput.length >= 10))
-        "Введите существующую дату в формате ДД.ММ.ГГГГ." else null
+    val dateError = when {
+        dateInput.length > fieldLimit -> "Слишком длинная запись. Введите дату в формате ДД.ММ.ГГГГ."
+        date == null && (dateFinished || dateInput.length >= 10) -> "Введите существующую дату в формате ДД.ММ.ГГГГ."
+        date != null && date.year !in personalYears -> "Укажите год от ${personalYears.first} до ${personalYears.last}."
+        else -> null
+    }
+    // Saving a start replaces the entire parish/day selection. A different service is
+    // absent from userStarts, and the day may have changed since the sheet opened.
+    val replacement = if (date != null && dateError == null) personalReadings.firstOrNull {
+        it.parishId == church.id && it.date == date.toString() && it.kind != WorshipKind.LITURGY
+    } else null
+    val record = if (date != null && dateError == null && normalized != null)
+        UserServiceStart(church.id, date.toString(), normalized) else null
     val timeError = if (record != null && UserServiceStartCodec.validatedFor(record, church) == null)
         "Это время нельзя однозначно определить в часовом поясе храма. Проверьте дату и время." else null
     fun changeDate(value: String, custom: Boolean) {
@@ -172,18 +197,23 @@ internal fun PersonalServiceTimeForm(
             TimeChoice("Другая дата", customDate, "personal_date_other") { customDate = true; storageError = null }
         }
         if (customDate) {
-            OutlinedTextField(dateInput, { if (it.length <= 32) changeDate(it, true) },
+            var editingDate by remember { mutableStateOf(false) }
+            OutlinedTextField(dateInput, { changeDate(boundedField(it), true) },
                 label = { Text("Дата") }, placeholder = { Text("ДД.ММ.ГГГГ") },
-                singleLine = true, isError = dateError != null,
+                singleLine = true, isError = dateError != null, shape = MaterialTheme.shapes.small,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = {
-                    if (date == null) dateFinished = true else focus.moveFocus(FocusDirection.Next)
+                    if (date == null || dateError != null) dateFinished = true else focus.moveFocus(FocusDirection.Next)
                 }),
                 modifier = Modifier.fillMaxWidth().testTag("personal_date_input")
+                    .onFocusChanged {
+                        if (editingDate && !it.isFocused) dateFinished = true
+                        editingDate = it.isFocused
+                    }
                     .semantics { if (dateError != null) error(dateError) })
-            if (dateError != null) TimeFormError(dateError, "personal_time_error")
         }
-        if (date != null) Text(date.format(DateTimeFormatter.ofPattern("d MMMM uuuu, EEEE", Locale.forLanguageTag("ru"))),
+        if (dateError != null) TimeFormError(dateError, "personal_time_error")
+        else if (date != null) Text(date.format(DateTimeFormatter.ofPattern("d MMMM uuuu, EEEE", Locale.forLanguageTag("ru"))),
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("personal_date_preview"))
         ServiceTimeField(timeInput, { timeInput = it; storageError = null },
             "personal_time_input", if (dateError == null && storageError == null) "personal_time_error" else "personal_time_field_error",
@@ -192,14 +222,25 @@ internal fun PersonalServiceTimeForm(
         Text(parishTimeZoneLabel(church, date ?: initialDate, normalized.takeIf { date != null }),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("personal_time_zone"))
+        if (replacement != null && date != null) {
+            val period = when {
+                replacement.time != null -> " в ${replacement.time}"
+                replacement.kind != WorshipKind.MATINS -> ""
+                replacement.eveningMatins -> " вечером"
+                else -> " утром"
+            }
+            Text("Ваш выбор на ${date.format(readingDateFormat)} — «${replacement.kind.title}»$period.",
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.testTag("personal_time_replacing").semantics { liveRegion = LiveRegionMode.Polite })
+        }
         storageError?.let { TimeFormError(it, "personal_time_error") }
         Button(enabled = record != null && timeError == null, onClick = {
             if (record != null && timeError == null && !onSave(record))
                 storageError = "Не удалось сохранить время. Проверьте свободное место. Можно хранить до 100 дат."
         }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("personal_time_save")) {
-            Text("Сохранить время")
+            Text(if (replacement == null) "Сохранить время" else "Заменить на литургию")
         }
-        if (existing != null && onRemove != null && date != null) {
+        if (existing != null && onRemove != null && date != null && replacement == null) {
             TextButton(onClick = {
                 if (!onRemove(date)) storageError = "Не удалось убрать время. Попробуйте ещё раз."
             }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("personal_time_remove")) { Text("Убрать моё время на эту дату") }

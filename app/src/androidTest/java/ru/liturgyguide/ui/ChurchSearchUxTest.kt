@@ -1,8 +1,6 @@
 package ru.liturgyguide.ui
 
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -101,9 +99,7 @@ class ChurchSearchUxTest {
         val saved = mutableListOf<SavedChurchRecord>()
         compose.setContent {
             GuideTheme(false) {
-                ModalBottomSheet(onDismissRequest = { fail() },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-                    GuideSheetSystemBars()
+                GuideModalSheet({ fail() }) {
                     SavedChurchForm(onCancel = { fail() }, onSave = { record ->
                         saved += record
                         ChurchSelectionResult.SELECTED

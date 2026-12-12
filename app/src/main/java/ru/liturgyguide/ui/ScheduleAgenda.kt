@@ -48,14 +48,18 @@ internal fun scheduleAgenda(church: Parish?, state: InternetScheduleState?, now:
     val zone = runCatching { ZoneId.of(church.timezone) }.getOrNull() ?: return null
     if (runCatching { Instant.parse(publication.fetchedAt) }.isFailure) return null
     val today = now.atZone(zone).toLocalDate()
-    val days = publication.events.mapNotNull { event ->
-        val date = ScheduleTime.date(event.date)?.takeIf { it >= today } ?: return@mapNotNull null
-        val time = ScheduleTime.publishedTime(event.time) ?: return@mapNotNull null
+    val grouped = sortedMapOf<LocalDate, LinkedHashMap<ParishService, java.time.LocalTime>>()
+    for (event in publication.events) {
+        val date = ScheduleTime.date(event.date)?.takeIf { it >= today } ?: continue
+        val time = ScheduleTime.publishedTime(event.time) ?: continue
         if (event.title.isBlank() || event.title.any(Char::isISOControl) || event.kind.isBlank() ||
-            ScheduleTime.instant(date, time, zone) == null) return@mapNotNull null
-        ParishService(event.date, event.time, event.title, event.kind)
-    }.distinct().groupBy { LocalDate.parse(it.date) }.toSortedMap()
-        .map { (date, events) -> AgendaDay(date, events.sortedBy { ScheduleTime.publishedTime(it.time) }) }
+            ScheduleTime.instant(date, time, zone) == null) continue
+        val entry = ParishService(event.date, event.time, event.title, event.kind)
+        grouped.getOrPut(date) { linkedMapOf() }[entry] = time
+    }
+    val days = grouped.map { (date, entries) ->
+        AgendaDay(date, entries.entries.sortedBy { it.value }.map { it.key })
+    }
     if (days.isEmpty()) return null
     // Detach from a caller-owned mutable list before retaining the edition while the modal is open.
     return ScheduleAgenda(ScheduleEntityIdentity.fingerprint(church), publication.copy(events = publication.events.toList()),
@@ -66,7 +70,15 @@ internal fun scheduleAgenda(church: Parish?, state: InternetScheduleState?, now:
 @Composable
 internal fun ScheduleAgendaEntry(church: Parish, state: InternetScheduleState?, now: Instant?,
     onOpenService: (ParishService) -> Unit, onOpenUrl: (String) -> Unit, onInteraction: () -> Boolean) {
-    val agenda = scheduleAgenda(church, state, now)
+    // The app clock ticks even with the sheet closed. Date rollover and freshness
+    // are the only clock-dependent inputs. Never bucket time at the 24-hour boundary.
+    val zone = remember(church.timezone) { runCatching { ZoneId.of(church.timezone) }.getOrNull() }
+    val day = zone?.let { now?.atZone(it)?.toLocalDate() }
+    val fresh = now?.let { state?.publication?.isFresh(it) }
+    // Snapshot the keys too. A publication handed to us with a mutable event list
+    // must not compare equal to itself after an in-place withdrawal.
+    val entries = state?.publication?.events?.toList()
+    val agenda = remember(church, state, day, fresh, entries) { scheduleAgenda(church, state, now) }
     val current by rememberUpdatedState(agenda)
     val currentOpen by rememberUpdatedState(onOpenService)
     val currentUrl by rememberUpdatedState(onOpenUrl)
@@ -99,8 +111,7 @@ internal fun ScheduleAgendaSheet(churchName: String, agenda: ScheduleAgenda, val
     onDismiss: () -> Unit, onOpenService: (ParishService) -> Unit, onOpenSource: () -> Unit) {
     val locale = Locale.forLanguageTag("ru")
     val dateFormat = remember { DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        GuideSheetSystemBars()
+    GuideModalSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().testTag("schedule_agenda")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Revocation must remain visible even if the source block has scrolled away.

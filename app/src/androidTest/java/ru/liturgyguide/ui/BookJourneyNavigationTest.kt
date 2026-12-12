@@ -390,7 +390,11 @@ class BookJourneyNavigationTest {
         compose.onNodeWithTag("evening_choose_vespers").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         choice.performScrollToNode(hasTestTag("evening_choose_matins"))
         compose.onNodeWithTag("evening_choose_matins").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        val noviceHint = "После открытия нажмите \"Найти\" (значок лупы) и введите услышанные слова. Дата текстов - следующий церковный день"
+        choice.performScrollToNode(hasText("Могут петь «Свете тихий…»"))
+        compose.onNodeWithTag("evening_choose_vespers").assertTextContains("Могут петь «Свете тихий…»")
+        choice.performScrollToNode(hasText("В начале долго читает один человек"))
+        compose.onNodeWithTag("evening_choose_matins").assertTextContains("В начале долго читает один человек")
+        val noviceHint = "В тексте нажмите «Найти» и введите услышанные слова. Дата текста относится к следующему церковному дню."
         choice.performScrollToNode(hasText(noviceHint))
         compose.onNodeWithText(noviceHint).assertIsDisplayed()
         val noviceOut = File(context.getExternalFilesDir("novice-choice-qa"), prefix).apply { mkdirs() }

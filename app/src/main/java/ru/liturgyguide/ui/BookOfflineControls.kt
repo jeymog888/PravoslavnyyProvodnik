@@ -2,6 +2,7 @@ package ru.liturgyguide.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -79,8 +80,22 @@ internal fun BookOfflineSection(activeKey: ServiceBookKey, controls: BookOffline
     onRefresh: () -> Unit, refreshing: Boolean, onAcceptUpdate: (() -> Unit)? = null) {
     val state = controls.state
     val blocked = controls.busy || refreshing
-    Column(Modifier.fillMaxWidth().testTag("book_offline_state").semantics { stateDescription = controls.summary() },
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val section = Modifier.fillMaxWidth().testTag("book_offline_state").semantics { stateDescription = controls.summary() }
+    // A verified, single text needs one status. Never fold a warning, action or ongoing check into it.
+    val single = state?.parts?.singleOrNull()
+    if (state != null && state.isComplete && single != null && single.key == activeKey && single.hasStoredEdition &&
+        single.message == null && !blocked && !controls.preparing) {
+        Box(section) {
+            Row(Modifier.fillMaxWidth().testTag("book_offline_part_${activeKey.worship.name}"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.CheckCircle, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Text("Текст доступен без сети", style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("book_offline_complete").semantics { heading() })
+            }
+        }
+        return
+    }
+    Column(section, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Без сети", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         if (state == null) Text("Проверяем загрузку на телефоне", style = MaterialTheme.typography.bodyMedium,

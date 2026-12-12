@@ -1214,11 +1214,13 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                         else currentEvents.chooseLocatedHit(clueLocation)
                     }
                 }
+                if (!compactPlayback) Spacer(Modifier.height(6.dp))
             } else if (jumpOrigin != null && !shortViewport && !superseded && !switchingPart && !targetUnresolved) {
                 BookReturnToPlace(!positioning && !meaningOpening, compactIntro, { returnToPlace() }) {
                     jumpOrigin = null
                     wordMark = null
                 }
+                if (!compactPlayback) Spacer(Modifier.height(6.dp))
             }
             LazyColumn(Modifier.weight(1f).widthIn(max = GuideMetrics.readingWidth).fillMaxWidth().nestedScroll(manualScroll)
                 .onGloballyPositioned { coordinates ->
@@ -1679,17 +1681,21 @@ private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: Strin
                 val measurer = rememberTextMeasurer()
                 val labelWidth = measurer.measure(AnnotatedString(title), style = titleStyle,
                     softWrap = false, maxLines = 1).size.width
-                val fits = labelWidth + with(density) { 20.dp.roundToPx() } <= constraints.maxWidth
+                // Include the icon, gap and an extra pixel at each edge for the
+                // rounded glyph advance. Give Text the full remaining constrained
+                // width instead of its unconstrained no-wrap intrinsic width.
+                val fits = labelWidth + with(density) { 16.dp.roundToPx() + 4.dp.roundToPx() } + 2 <= constraints.maxWidth
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (fits) {
-                        Text(title, style = titleStyle, maxLines = 1, softWrap = false,
-                            modifier = Modifier.testTag("book_chapter"))
+                        Text(title, style = titleStyle, maxLines = 1, textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f).testTag("book_chapter"))
                         Icon(Icons.Default.ExpandMore, "Порядок службы", Modifier.size(16.dp))
                     } else {
                         Icon(Icons.AutoMirrored.Filled.List, "Порядок службы. Раздел $chapterNumber. $title",
                             Modifier.size(20.dp))
                         Text(chapterNumber.toString(), style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.testTag("book_chapter"))
+                            maxLines = 1, textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f).testTag("book_chapter"))
                     }
                 }
             }

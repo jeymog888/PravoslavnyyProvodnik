@@ -18,7 +18,12 @@ internal fun captureReadingScreen(name: String) {
     require(name.matches(Regex("[a-z0-9-]+")))
     val automation = instrumentation.uiAutomation
     instrumentation.waitForIdleSync()
-    SystemClock.sleep(450)
+    // Separate modal windows can reach Compose idle before the compositor presents
+    // them on a busy emulator. Let window events settle before sampling the frame.
+    SystemClock.sleep(600)
+    try { automation.waitForIdle(300L, 2000L) } catch (_: java.util.concurrent.TimeoutException) {
+        instrumentation.waitForIdleSync()
+    }
     fun previewIsForeground() =
         automation.rootInActiveWindow?.packageName?.toString() == context.packageName
     check(previewIsForeground()) { "Preview lost focus before $name" }

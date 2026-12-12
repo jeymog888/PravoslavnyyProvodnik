@@ -14,6 +14,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import java.time.LocalDate
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -63,5 +66,28 @@ class GuideInteractionTest {
         nodes[2].assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, selected.value) }
         assertEquals(before, nodes.map { it.getBoundsInRoot() })
+    }
+
+    @Test fun modalInheritsAppTypeAndCalendarReportsTheYearAcrossJanuary() {
+        val today = LocalDate.of(2026, 12, 31)
+        val day = mutableStateOf(today.plusDays(2))
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                GuideTheme(false) {
+                    GuideModalSheet({}) {
+                        ServiceDays(today, day.value, "sample", { true }) { day.value = it }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("sample_calendar").assertIsSelected().assertTextContains("2 января 2027")
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Сегодня", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertEquals(1.3f, results.single().layoutInput.density.fontScale, .001f)
+        compose.onNodeWithTag("sample_tomorrow").assertIsNotSelected().performClick().assertIsSelected()
+        compose.onNodeWithTag("sample_calendar").assertIsNotSelected()
+        compose.runOnIdle { assertEquals(today.plusDays(1), day.value) }
     }
 }

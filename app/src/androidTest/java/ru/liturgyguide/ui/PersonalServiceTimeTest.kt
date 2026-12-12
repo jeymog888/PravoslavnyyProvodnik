@@ -20,6 +20,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.liturgyguide.model.Parish
 import ru.liturgyguide.model.ParishService
+import ru.liturgyguide.model.WorshipKind
+import ru.liturgyguide.service.PersonalReading
 import ru.liturgyguide.service.UserServiceStart
 import java.time.LocalDate
 
@@ -69,6 +71,86 @@ class PersonalServiceTimeTest {
         rejectSave()
         compose.onNodeWithTag("personal_time_input").assertTextContains("09:30:15")
         compose.runOnIdle { assertEquals(0, writes) }
+    }
+
+    @Test fun tappingTimeInsteadOfImeNextExplainsAnIncompleteYear() {
+        compose.setContent { GuideTheme(false) { PersonalServiceTimeForm(parish, today, userStarts = emptyList(),
+            onSave = { error("Incomplete date must not be saved") }, onCancel = {}) } }
+        click("personal_date_other")
+        val date = compose.onNodeWithTag("personal_date_input")
+        val time = compose.onNodeWithTag("personal_time_input")
+        date.performScrollTo().performClick().performTextReplacement("12.12.26")
+        date.assertIsFocused()
+        time.performScrollTo().performClick().assertIsFocused()
+        date.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        time.performTextReplacement("930")
+        time.performImeAction()
+        time.assertTextContains("09:30")
+        rejectSave()
+        compose.onNodeWithTag("personal_time_error").performScrollTo().assertIsDisplayed()
+            .assertTextContains("ДД.ММ.ГГГГ", substring = true)
+        date.assertTextContains("12.12.26")
+        replace("personal_date_input", "12.12.2026")
+        compose.onNodeWithTag("personal_time_error").assertDoesNotExist()
+        date.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+    }
+
+    @Test fun personalYearLimitsAreCheckedBeforeWritingToStorage() {
+        val writes = mutableListOf<UserServiceStart>()
+        compose.setContent { GuideTheme(false) { PersonalServiceTimeForm(parish, today, userStarts = emptyList(),
+            onSave = { writes += it; true }, onCancel = {}) } }
+        click("personal_date_other")
+        for (invalid in listOf("31.12.2200", "31.12.1899")) {
+            replace("personal_date_input", invalid)
+            replace("personal_time_input", "930")
+            rejectSave()
+            compose.onNodeWithTag("personal_date_input").assertTextContains(invalid)
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+            compose.onNodeWithTag("personal_time_error").assertTextEquals("Укажите год от 1900 до 2199.")
+            compose.onNodeWithTag("personal_date_preview").assertDoesNotExist()
+            compose.onNodeWithText("свободное место", substring = true).assertDoesNotExist()
+        }
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+        for (year in listOf(1900, 2199)) {
+            replace("personal_date_input", "31.12.$year")
+            replace("personal_time_input", "930")
+            compose.onNodeWithTag("personal_time_error").assertDoesNotExist()
+            click("personal_time_save")
+            compose.runOnIdle { assertEquals(UserServiceStart(parish.id, "$year-12-31", "09:30"), writes.last()) }
+        }
+        compose.runOnIdle { assertEquals(2, writes.size) }
+    }
+
+    @Test fun anOversizedPasteInvalidatesThePreviousTimeAndDateUntilCorrected() {
+        val saved = mutableListOf<UserServiceStart>()
+        val original = UserServiceStart(parish.id, today.toString(), "08:00")
+        compose.setContent {
+            GuideTheme(false) {
+                PersonalServiceTimeForm(parish, today, userStarts = listOf(original),
+                    onSave = { saved += it; true }, onCancel = {})
+            }
+        }
+        click("personal_date_other")
+        compose.onNodeWithTag("personal_time_save").assertIsEnabled()
+        fun paste(tag: String, prefix: String) {
+            val text = prefix + " ".repeat(128) + "другое значение"
+            replace(tag, text)
+            compose.onNodeWithTag(tag)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text.take(32) + "…")))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+            compose.onNodeWithTag("personal_time_error").assertTextContains("Слишком длинная запись", substring = true)
+            rejectSave()
+            compose.runOnIdle { assertTrue(saved.isEmpty()) }
+        }
+        paste("personal_time_input", "930")
+        replace("personal_time_input", "10:00")
+        compose.onNodeWithTag("personal_time_save").assertIsEnabled()
+        paste("personal_date_input", "12.11.2026")
+        replace("personal_date_input", "12.11.2026")
+        replace("personal_time_input", "930")
+        compose.onNodeWithTag("personal_time_error").assertDoesNotExist()
+        click("personal_time_save")
+        compose.runOnIdle { assertEquals(listOf(UserServiceStart(parish.id, "2026-11-12", "09:30")), saved) }
     }
 
     @Test fun daylightSavingGapAndRepeatedHourAreNotSilentlyCorrected() {
@@ -164,6 +246,64 @@ class PersonalServiceTimeTest {
         click("personal_date_other")
         replace("personal_date_input", "15.11.2026")
         compose.onNodeWithTag("personal_time_remove").assertDoesNotExist()
+    }
+
+    @Test fun switchingToTomorrowInTheChurchFormShowsTheExistingServiceAndCancelKeepsIt() {
+        val choices = listOf(
+            PersonalReading("another", today.toString(), WorshipKind.VIGIL),
+            PersonalReading(parish.id, today.plusDays(1).toString(), WorshipKind.VESPERS, "18:00")
+        )
+        val saved = mutableListOf<UserServiceStart>()
+        compose.setContent {
+            GuideTheme(false) {
+                ChurchScreen(listOf(parish), parish.id, today, searchQuery = "", onSearchQueryChange = {},
+                    onSelect = { _, selected -> selected(); ChurchSelectionResult.SELECTED }, onOpenUrl = {}, onBack = {},
+                    personalReadings = choices, onSaveStart = { saved += it; true }, onRemoveStart = { error("Unexpected removal") })
+            }
+        }
+        val content = compose.onNodeWithTag("church_content")
+        content.performScrollToNode(hasTestTag("church_details"))
+        click("church_details")
+        content.performScrollToNode(hasTestTag("edit_personal_time"))
+        click("edit_personal_time")
+        compose.onNodeWithTag("personal_time_replacing").assertDoesNotExist()
+        compose.onNodeWithTag("personal_time_save").assertTextEquals("Сохранить время")
+        click("personal_date_tomorrow")
+        compose.onNodeWithTag("personal_time_replacing").performScrollTo().assertIsDisplayed()
+            .assertTextEquals("Ваш выбор на 9 ноября — «Вечерня» в 18:00.")
+        compose.onNodeWithTag("personal_time_remove").assertDoesNotExist()
+        compose.onNodeWithTag("personal_time_input")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        replace("personal_time_input", "930")
+        compose.onNodeWithTag("personal_time_save").assertIsEnabled().assertTextEquals("Заменить на литургию")
+        click("personal_time_cancel")
+        compose.onNodeWithTag("personal_time_form").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(saved.isEmpty()) }
+    }
+
+    @Test fun aCustomDayOnlyReplacesItsUntimedChoiceAfterAnExplicitAction() {
+        val saved = mutableListOf<UserServiceStart>()
+        val otherDay = today.plusDays(4)
+        val choice = PersonalReading(parish.id, otherDay.toString(), WorshipKind.MATINS, eveningMatins = true)
+        compose.setContent {
+            GuideTheme(false) {
+                PersonalServiceTimeForm(parish, today, userStarts = emptyList(), personalReadings = listOf(choice),
+                    onSave = { saved += it; true }, onCancel = {})
+            }
+        }
+        click("personal_date_other")
+        replace("personal_date_input", "12.11.2026")
+        compose.onNodeWithTag("personal_time_replacing").assertTextEquals("Ваш выбор на 12 ноября — «Утреня» вечером.")
+        compose.onNodeWithTag("personal_time_save").assertIsNotEnabled().assertTextEquals("Заменить на литургию")
+        replace("personal_date_input", "13.11.2026")
+        compose.onNodeWithTag("personal_time_replacing").assertDoesNotExist()
+        compose.onNodeWithTag("personal_time_save").assertTextEquals("Сохранить время")
+        replace("personal_date_input", "12.11.2026")
+        replace("personal_time_input", "815")
+        compose.onNodeWithTag("personal_time_save").assertIsEnabled().assertTextEquals("Заменить на литургию")
+        compose.runOnIdle { assertTrue(saved.isEmpty()) }
+        click("personal_time_save")
+        compose.runOnIdle { assertEquals(listOf(UserServiceStart(parish.id, otherDay.toString(), "08:15")), saved) }
     }
 
     @Test fun publishedAndPersonalStartsStaySeparateAndRemovingPersonalRestoresTheEmptyState() {

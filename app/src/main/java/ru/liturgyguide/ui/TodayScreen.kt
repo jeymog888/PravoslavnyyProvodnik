@@ -127,7 +127,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
     var editingSource by rememberSaveable(church?.id) { mutableStateOf(false) }
     val currentChurchId by rememberUpdatedState(church?.id)
     val sourceChurch = scheduleReviewParish(church, sourceReviewParish)
-    val sourceReviewOwner = sourceChurch?.let(ScheduleEntityIdentity::fingerprint)
+    val sourceReviewOwner = remember(sourceChurch) { sourceChurch?.let(ScheduleEntityIdentity::fingerprint) }
     val currentSourceReviewOwner by rememberUpdatedState(sourceReviewOwner)
     val chooserDate = chooserDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     val kind = featured?.let { ServiceBookSelection.kindFor(it.title) }

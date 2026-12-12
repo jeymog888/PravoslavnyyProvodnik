@@ -1,5 +1,6 @@
 package ru.liturgyguide.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -9,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.liturgyguide.model.Parish
 import ru.liturgyguide.model.ParishService
+import ru.liturgyguide.model.WorshipKind
 import ru.liturgyguide.service.ChurchSelectionResult
 import ru.liturgyguide.service.UserServiceStart
 import ru.liturgyguide.service.schedule.InternetScheduleState
@@ -23,6 +25,47 @@ class ChurchReadingEntryTest {
     @get:Rule val compose = createComposeRule()
     private val parish = Parish("trip", "Храм в поездке", "Храм в поездке", "Москва", "Улица, 1", "", "",
         "Europe/Moscow", "", "", "", "", emptyList(), "", "")
+
+    @Test fun aLateEveningPublicationCannotTurnTheReachedVespersPromptIntoLiturgy() {
+        val date = LocalDate.of(2026, 11, 10)
+        val now = Instant.parse("2026-11-10T15:00:00Z") // 18:00 in Moscow
+        val evening = ParishService(date.toString(), "18:00", "Вечерня", "service_block")
+        val state = mutableStateOf(InternetScheduleState(parish.id, loading = true))
+        val choices = mutableListOf<Triple<LocalDate, WorshipKind, Boolean>>()
+        val opened = mutableListOf<ParishService>()
+        compose.setContent { GuideTheme(false) {
+            val church = if (state.value.loading) parish else parish.copy(scheduleValidFrom = date.toString(),
+                scheduleValidUntil = date.toString(), schedule = listOf(evening))
+            ChurchScreen(listOf(church), church.id, date,
+                onSelect = { _, selected -> selected(); ChurchSelectionResult.SELECTED },
+                onOpenUrl = {}, onBack = {}, searchQuery = "", onSearchQueryChange = {},
+                now = now, internetSchedule = state.value, onOpenService = { opened += it },
+                readingEntryLabel = { "Открыть литургию" }, onReadLiturgy = { error("Wrong service") },
+                onReadChoice = { day, kind, afterNoon -> choices += Triple(day, kind, afterNoon) },
+                onReadServiceText = { _, _ -> error("The chooser must not open a book implicitly") })
+        } }
+        fun read(tag: String): SemanticsNodeInteraction {
+            compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag(tag))
+            return compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        }
+        read("church_reading_suggestion").assertTextEquals("Вечерня")
+        read("church_read_liturgy").assertTextEquals("Открыть текст")
+        compose.runOnIdle { state.value = InternetScheduleState(parish.id, InternetScheduleStatus.READY) }
+        read("church_reading_suggestion").assertTextEquals("Вечерня")
+        compose.onNodeWithText("Открыть литургию").assertDoesNotExist()
+        read("church_read_liturgy").assertTextEquals("Открыть текст").performClick()
+        read("church_other_services").assertIsEnabled()
+        read("church_service_time").assertTextEquals("18:00")
+        read("church_open_service").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(Triple(date, WorshipKind.VESPERS, false)), choices)
+            assertEquals(listOf(evening), opened)
+            state.value = state.value.copy(sourceHasWithdrawals = true)
+        }
+        read("church_other_services").assertIsEnabled()
+        compose.onNodeWithTag("church_read_liturgy").assertDoesNotExist()
+        compose.onNodeWithTag("church_reading_suggestion").assertDoesNotExist()
+    }
 
     @Test fun aChurchWithoutPublicationOpensTheChosenDayAndKeepsAnObviousChangeAction() {
         val today = LocalDate.of(2026, 12, 31)

@@ -40,6 +40,10 @@ class ServiceTitlePresentationTest {
     @Test fun shortAndUnknownTitlesAreNotDuplicatedOrInvented() {
         assertEquals("Литургия", serviceKindTitle("Литургия"))
         assertNull(serviceSourceTitle("Литургия"))
+        assertNull(serviceSourceTitle("Часы. Литургия"))
+        assertNull(serviceSourceTitle("Вечерня, утреня"))
+        for (detail in listOf("Часы. Литургия. Панихида", "Вечерня. Утреня. Первый час", "Часы. Ранняя литургия"))
+            assertEquals(detail, serviceSourceTitle(detail))
         assertNull(serviceKindTitle("Молебен перед началом учения"))
         assertNull(serviceSourceTitle("Молебен перед началом учения"))
     }

@@ -306,9 +306,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     DisposableEffect(Unit) { onDispose { currentCancel() } }
     BackHandler { if (adding) cancelImport() else leave() }
 
-    if (adding) ModalBottomSheet(onDismissRequest = ::cancelImport,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        GuideSheetSystemBars()
+    if (adding) GuideModalSheet(::cancelImport) {
         manualDraft.SaveableStateProvider("manual_church") {
             SavedChurchForm(onCancel = ::cancelImport, suggestedCity = draftCity, onSave = { record ->
                 onSave(record) { adding = false; manualDraft.removeState("manual_church"); onQueryChange("") }

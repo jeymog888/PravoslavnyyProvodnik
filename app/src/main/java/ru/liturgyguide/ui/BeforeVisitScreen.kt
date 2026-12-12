@@ -282,19 +282,12 @@ internal fun TempleOrientation() {
     var point by rememberSaveable { mutableIntStateOf(0) }
     var picked by rememberSaveable { mutableStateOf(TempleObject.CHALICE) }
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceContainerHigh, MaterialTheme.shapes.medium)
-        .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(false, true).forEach { tab ->
-            Surface(selected = objects == tab, onClick = { objects = tab },
-                color = if (objects == tab) colors.primary else colors.surfaceContainerHigh,
-                contentColor = if (objects == tab) colors.onPrimary else colors.onSurface,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    .testTag(if (tab) "temple_objects" else "temple_places").semantics { role = Role.Tab }) {
-                Box(Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
-                    Text(if (tab) "Предметы" else "Места", style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (objects == tab) FontWeight.Bold else FontWeight.Normal)
-                }
+            GuideTab(objects == tab, { objects = tab },
+                Modifier.weight(1f).testTag(if (tab) "temple_objects" else "temple_places")) {
+                Text(if (tab) "Предметы" else "Места", Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.titleSmall)
             }
         }
     }
