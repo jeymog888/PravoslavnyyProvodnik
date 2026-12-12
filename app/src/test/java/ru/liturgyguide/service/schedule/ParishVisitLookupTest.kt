@@ -180,6 +180,27 @@ class ParishVisitLookupTest {
         assertEquals(VisitEvidence("+73452000011", contacts), closed.phone)
     }
 
+    @Test fun homeNewsDoesNotClaimTheBuildingOrMaskOfficialVisitorPages() = runBlocking {
+        val link = site + "liturgy"
+        val home = """
+            <title>Никольский храм | Официальный приходской сайт, по благословению настоятеля храма иерея</title>
+            <h1 class="site-title">Никольский храм</h1>
+            <nav><a href="/contacts">Контакты</a><a href="/liturgy">Расписание богослужений</a></nav>
+            <article class="post type-post"><h1>В Покровском храме прошла встреча</h1>
+            <p>Телефон для уточнения расписания: 8 (3452) 000-022</p></article>
+            <article class="post type-post"><p>В воскресенье состоялся концерт</p></article>
+        """.trimIndent()
+        for (closed in listOf(false, true)) {
+            val root = if (closed) home.replace("состоялся концерт", "храм закрыт на ремонт") else home
+            val sitePages = pages(site to root, contacts to "<p>$hours</p>", link to "$own<p>$phone</p>")
+            val found = requireNotNull(ParishVisitLookup(sitePages).find(parish, source))
+            assertEquals(listOf(site, contacts, link), sitePages.calls)
+            assertEquals(VisitEvidence("+73452000011", link), found.phone)
+            assertEquals(if (closed) null else VisitEvidence(hours, contacts), found.hours)
+            assertEquals(closed, found.closureNotice)
+        }
+    }
+
     @Test fun onlyAValidSelectedSourceCanOverrideTheDirectory() {
         val alternate = "https://nikola.example/"
         val evidence = "https://directory.example/nikola"

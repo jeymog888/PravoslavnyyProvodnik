@@ -140,6 +140,7 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                                     val icon = when (topic) {
                                         VisitTopic.HISTORY, VisitTopic.FIRST_VISIT -> Icons.Default.MenuBook
                                         VisitTopic.SHRINES -> Icons.Default.Church
+                                        VisitTopic.SCHEDULE -> Icons.Default.Schedule
                                         VisitTopic.CONTACTS -> Icons.Default.Phone
                                         else -> Icons.Default.Place
                                     }
@@ -150,7 +151,8 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                         if (report == null || (!report.hasFacts && report.links.isEmpty()) || report.incomplete) {
                             Text(when {
                                 report == null -> "Не удалось проверить сайт. Можно открыть его самостоятельно или повторить поиск."
-                                report.incomplete -> "Часть страниц не открылась. Уточните сведения на сайте."
+                                report.closureNotice -> "В новостях есть сообщение, которое может касаться посещения. Уточните время и вход у прихода."
+                                report.incomplete -> "Не все страницы удалось проверить. Уточните сведения на сайте."
                                 else -> "Для этого храма не удалось выделить сведения о посещении. Можно посмотреть сайт целиком."
                             }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("visit_incomplete")
                                 .semantics { liveRegion = LiveRegionMode.Polite })

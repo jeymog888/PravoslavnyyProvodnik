@@ -13,7 +13,7 @@ import java.net.URLEncoder
 
 /** Information read on demand. These values never enter SchedulePublication or the source picker. */
 internal enum class VisitTopic(val title: String) {
-    DIRECTIONS("Как добраться"), ACCESS("Доступность входа"), CONTACTS("Контакты"),
+    SCHEDULE("Расписание богослужений"), DIRECTIONS("Как добраться"), ACCESS("Доступность входа"), CONTACTS("Контакты"),
     HISTORY("История храма"), SHRINES("Святыни"), FIRST_VISIT("Впервые в храме")
 }
 internal data class VisitSource(val url: String, val owner: String, val shared: Boolean)
@@ -25,6 +25,7 @@ internal data class VisitReport(
     val access: VisitEvidence? = null,
     val phone: VisitEvidence? = null,
     val incomplete: Boolean = false,
+    val closureNotice: Boolean = false,
 ) {
     val hasFacts get() = hours != null || entrance != null || access != null || phone != null
 }
@@ -39,7 +40,7 @@ internal fun visitSource(parish: Parish, state: InternetScheduleState?, churches
         else -> parish.website
     } ?: return null
     val url = ScheduleUrl.publicSource(website)?.takeIf { it.startsWith("https://") } ?: return null
-    if (!state?.website.isNullOrBlank() && !ScheduleDocumentLinks.sameSite(url, state!!.website)) return null
+    if (state != null && state.website.isNotBlank() && !ScheduleDocumentLinks.sameSite(url, state.website)) return null
     val host = URI(url).host.removePrefix("www.")
     if (host in setOf("vk.com", "vk.ru", "t.me", "ok.ru", "yandex.ru", "maps.google.com", "azbyka.ru",
             "openstreetmap.org", "cerkov.ru", "patriarchia.ru") || host.endsWith(".vk.com")) return null
@@ -64,6 +65,7 @@ internal fun parishMapUri(parish: Parish): String? {
 
 internal class ParishVisitLookup(private val transport: ScheduleTransport) {
     private val topicByCaption = mapOf(
+        "расписание богослужений" to VisitTopic.SCHEDULE, "богослужебное расписание" to VisitTopic.SCHEDULE,
         "контакты" to VisitTopic.CONTACTS, "контакты и реквизиты" to VisitTopic.CONTACTS,
         "наши контакты" to VisitTopic.CONTACTS, "контактная информация" to VisitTopic.CONTACTS,
         "контакты и проезд" to VisitTopic.DIRECTIONS, "как проехать" to VisitTopic.DIRECTIONS,
@@ -114,13 +116,13 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         val headings = page.select("h1,h2,.site-title,[itemprop=legalName]").asSequence()
             .filter { heading -> heading.closest(navigationExclusions) == null && !ScheduleHtmlDiscussion.contains(heading) &&
                 (heading.parents() + heading).none { hidden.containsMatchIn(it.attr("style")) } }
-            // This common WordPress subtitle names the rector, not a second church.
-            .filterNot { it.hasClass("site-description") && it.text().startsWith(
-                "Официальный приходской сайт, по благословению настоятеля храма ", ignoreCase = true) &&
-                !Regex("(?iu)храм[а-яё]*|церк[а-яё]*|собор[а-яё]*").containsMatchIn(it.text().substringAfter("храма ")) }
             .map { it.text() }.take(46).toList()
         if (headings.size > 45) return Match.FOREIGN
+        // A WordPress subtitle naming the rector also appears in the page title.
+        // Match only the subtitle itself, never a further dedication or place of worship.
+        val subtitle = Regex("(?iu)Официальный приходской сайт, по благословению настоятеля храма (?:иерея|протоиерея)(?: [а-яё-]{2,30}){0,3}")
         val names = (headings + page.title().split('|', '—')).map { it.trim() }
+            .filterNot { subtitle.matches(it) && !Regex("(?iu)храм|церк|собор").containsMatchIn(it.substringAfter("храма ")) }
             .filter { it.length in 5..240 && ScheduleVenue.isLabel(it) }
             .filterNot { ScheduleEntityIdentity.normalize(it) in topicByCaption }
         if (names.any { !ScheduleVenue.matches(it, parish) }) return Match.FOREIGN
@@ -141,6 +143,15 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { null }
         val root = page(source.url) ?: return@withContext null
+        // An index can contain dozens of unrelated news headlines, dates and phone numbers.
+        // Never mine those for contacts. Keep explicit closure/repair warnings as a veto.
+        val posts = root.select("article.type-post,article.news-preview")
+        var warning = false
+        if (posts.size >= 2 && root.selectFirst("h1.site-title,h1.logo") != null) {
+            val alert = Regex("(?iu)закрыт|перекрыт|недоступ|ремонт|не работает|временно|режим работы|часы работы")
+            warning = posts.any { alert.containsMatchIn(it.text()) }
+            posts.remove()
+        }
         val first = scope(root, parish)
         if (first == Match.FOREIGN) return@withContext null
         val topics = links(root)
@@ -150,14 +161,14 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
         var incomplete = false
         val foreign = mutableSetOf<String>()
         // At most the requested page and two labelled visitor pages, never recursive.
-        val next = listOf(VisitTopic.CONTACTS, VisitTopic.DIRECTIONS, VisitTopic.ACCESS)
+        val next = listOf(VisitTopic.CONTACTS, VisitTopic.DIRECTIONS, VisitTopic.ACCESS, VisitTopic.SCHEDULE)
             .mapNotNull { topics[it] }.distinct().take(2)
         for (url in next) {
             val doc = page(url)
             if (doc == null) { incomplete = true; continue }
             when (scope(doc, parish)) {
                 Match.FOREIGN -> { incomplete = true; foreign += url; continue }
-                Match.GENERIC -> if (first != Match.OWN) continue
+                Match.GENERIC -> if (first != Match.OWN || url == topics[VisitTopic.SCHEDULE]) continue
                 Match.OWN -> Unit
             }
             pages += doc
@@ -170,7 +181,8 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
             val url = facts.firstOrNull { text == value(it.second) }?.first ?: return null
             return VisitEvidence(text, url)
         }
-        VisitReport(topics.filterValues { it !in foreign }, evidence { it.hours }, evidence { it.entrance }, evidence { it.access },
-            evidence { it.schedulePhone }, incomplete)
+        VisitReport(topics.filterValues { it !in foreign }, evidence { it.hours }.takeUnless { warning },
+            evidence { it.entrance }.takeUnless { warning }, evidence { it.access }.takeUnless { warning },
+            evidence { it.schedulePhone }, incomplete || warning, closureNotice = warning)
     }
 }
