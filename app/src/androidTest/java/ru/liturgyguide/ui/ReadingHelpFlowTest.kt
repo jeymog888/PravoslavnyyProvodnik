@@ -74,7 +74,7 @@ class ReadingHelpFlowTest {
         main("guest_recognize").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("reading_help").assertIsDisplayed()
-        compose.onNodeWithTag("clue_COMMUNION").assertIsDisplayed()
+        compose.onNodeWithTag("reading_help_more").assertIsDisplayed()
         captureReadingScreen("02-guest")
         tap("clue_COMMUNION")
         compose.onNodeWithTag("reading_help_save").assertDoesNotExist()
