@@ -186,9 +186,14 @@ class BookClueNavigationTest {
         compose.onNodeWithTag("book_order_item_${oldChapter.id}").assertIsDisplayed().assertIsSelected()
         captureReadingScreen("13-reader-order")
         val chapter = book.chapters.single { it.title == "Херувимская песнь" }
-        compose.onNodeWithTag("book_order_list").performScrollToNode(hasTestTag("book_order_item_${chapter.id}"))
+        // The target precedes the visible chapter. Use its public lazy-list key instead
+        // of traversing a changing offscreen semantics tree after the screenshot.
+        compose.onNodeWithTag("book_order_list").performScrollToKey(chapter.id)
+        compose.waitForIdle()
+        compose.onNodeWithTag("book_order_title_${chapter.id}", useUnmergedTree = true)
+            .assertIsDisplayed().assertTextEquals(chapter.title)
         compose.onNodeWithTag("book_order_cue_${chapter.id}", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithTag("book_order_item_${chapter.id}").performClick()
+        compose.onNodeWithTag("book_order_item_${chapter.id}").assertIsDisplayed().assertIsEnabled().performClick()
         settle()
         assertEquals(chapter.id, store.last(parish)?.chapterId)
         compose.onNodeWithTag("book_jump_return").performClick()
