@@ -99,6 +99,7 @@ class LiveCompositeRoot060MainTest {
             await(240_000) { phases.drop(mark).any { it.parishId == parishId && it.phase == ScheduleImportPhase.FINISHED } }
             receipt["afterNormalRefresh"] = container.internetSchedules.cached(parish)
             check(container.internetSchedules.cached(parish).publication == null) { "Live automatic route differs; review separately instead of forcing a candidate path" }
+            compose.openSourceReviewIfFolded()
             mark = phases.size; reveal("find_other_schedule_sources", "church_content").assertIsEnabled().performClick()
             await(240_000) { phases.drop(mark).any { it.parishId == parishId && it.phase == ScheduleImportPhase.FINISHED } }
             if (exists("source_search_review")) tap("source_search_review")

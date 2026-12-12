@@ -21,6 +21,7 @@ fun interface LocationCancellation { fun cancel() }
 /** All callbacks and operations belong to the foreground thread. No location is stored here. */
 interface ForegroundLocationGateway {
     fun hasPermission(): Boolean
+    fun hasFinePermission(): Boolean = false
     fun isLocationEnabled(): Boolean?
     fun providers(): List<String>
     fun isProviderEnabled(provider: String): Boolean
@@ -32,6 +33,9 @@ interface ForegroundLocationGateway {
 
 interface ChurchLocationSource {
     fun hasPermission(): Boolean
+    fun hasFinePermission(): Boolean = false
+    fun locateNearby(onResult: (ForegroundLocationResult) -> Unit) =
+        locateResult(5_000f, 30_000L, onResult)
     fun locateResult(maxAccuracyMeters: Float = 10_000f, maxLocationAgeMillis: Long = 120_000L,
         onResult: (ForegroundLocationResult) -> Unit)
     fun stop()
@@ -46,8 +50,15 @@ class ForegroundLocationRequest(private val gateway: ForegroundLocationGateway) 
     private var active: Request? = null
 
     override fun hasPermission(): Boolean = runCatching { gateway.hasPermission() }.getOrDefault(false)
+    override fun hasFinePermission(): Boolean = runCatching { gateway.hasFinePermission() }.getOrDefault(false)
 
     override fun locateResult(maxAccuracyMeters: Float, maxLocationAgeMillis: Long,
+        onResult: (ForegroundLocationResult) -> Unit) = locate(maxAccuracyMeters, maxLocationAgeMillis, false, onResult)
+
+    override fun locateNearby(onResult: (ForegroundLocationResult) -> Unit) =
+        locate(5_000f, 30_000L, hasFinePermission(), onResult)
+
+    private fun locate(maxAccuracyMeters: Float, maxLocationAgeMillis: Long, refine: Boolean,
         onResult: (ForegroundLocationResult) -> Unit) {
         stop()
         require(maxAccuracyMeters.isFinite() && maxAccuracyMeters in 1f..10_000f)
@@ -75,25 +86,55 @@ class ForegroundLocationRequest(private val gateway: ForegroundLocationGateway) 
             return LocationFixPolicy.accepts(fix.latitude, fix.longitude, accuracy, fix.elapsedRealtimeNanos,
                 gateway.elapsedRealtimeNanos(), maxAccuracyMeters, maxLocationAgeMillis)
         }
+        // Keep the first usable estimate as a fallback. Only a foreground nearby search
+        // with precise permission can benefit from waiting briefly for a better provider.
+        var best: ForegroundLocationFix? = null
+        var waiting = false
+        fun fresh(fix: ForegroundLocationFix) =
+            gateway.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos <= 10_000_000_000L
+        val priority = compareBy<ForegroundLocationFix> {
+            val accuracy = requireNotNull(it.accuracyMeters)
+            // A slightly older GPS sample can still beat a new estimate for a whole district.
+            if (refine && !fresh(it)) maxOf(accuracy, 100f) else accuracy
+        }.thenByDescending { it.elapsedRealtimeNanos }
+        fun deliver(fallback: LocationFailure) {
+            if (active !== request) return
+            if (!hasPermission() || refine && !hasFinePermission()) { fail(LocationFailure.PERMISSION); return }
+            val chosen = best?.takeIf(::acceptable)
+            if (chosen != null) finish(request, ForegroundLocationResult.Located(chosen)) else fail(fallback)
+        }
+        fun consider(fix: ForegroundLocationFix) {
+            if (active !== request || !acceptable(fix)) return
+            val previous = best
+            if (previous == null || !acceptable(previous) || priority.compare(fix, previous) < 0) best = fix
+            if (!refine || fresh(fix) && requireNotNull(fix.accuracyMeters) <= 50f) {
+                deliver(LocationFailure.TIMEOUT)
+            } else if (!waiting) {
+                waiting = true
+                val timer = runCatching { gateway.after(REFINE_MILLIS) {
+                    deliver(LocationFailure.TIMEOUT)
+                } }.getOrNull()
+                if (timer != null) keep(request, timer) else deliver(LocationFailure.UNAVAILABLE)
+            }
+        }
         val cached = providers.mapNotNull { runCatching { gateway.lastKnown(it) }.getOrNull() }
-            .filter(::acceptable).minByOrNull { it.accuracyMeters ?: Float.MAX_VALUE }
-        if (cached != null) { finish(request, ForegroundLocationResult.Located(cached)); return }
+            .filter(::acceptable).minWithOrNull(priority)
+        if (cached != null) consider(cached)
+        if (active !== request) return
         val deadline = runCatching { gateway.after(TIMEOUT_MILLIS) {
-            fail(if (request.imprecise) LocationFailure.INACCURATE else LocationFailure.TIMEOUT)
+            deliver(if (request.imprecise) LocationFailure.INACCURATE else LocationFailure.TIMEOUT)
         } }.getOrNull()
-        if (deadline == null) { fail(LocationFailure.UNAVAILABLE); return }
+        if (deadline == null) { deliver(LocationFailure.UNAVAILABLE); return }
         keep(request, deadline)
         var subscribed = false
         for (provider in providers) {
             if (active !== request) break
-            val subscription = runCatching { gateway.subscribe(provider) { fix ->
-                if (active === request && acceptable(fix)) finish(request, ForegroundLocationResult.Located(fix))
-            } }.getOrNull() ?: continue
+            val subscription = runCatching { gateway.subscribe(provider, ::consider) }.getOrNull() ?: continue
             subscribed = true
             keep(request, subscription)
         }
         if (!subscribed && active === request) {
-            fail(if (hasPermission()) LocationFailure.UNAVAILABLE else LocationFailure.PERMISSION)
+            deliver(LocationFailure.UNAVAILABLE)
         }
     }
 
@@ -114,5 +155,8 @@ class ForegroundLocationRequest(private val gateway: ForegroundLocationGateway) 
         previous?.cancellations?.clear()
     }
 
-    companion object { const val TIMEOUT_MILLIS = 20_000L }
+    companion object {
+        const val TIMEOUT_MILLIS = 20_000L
+        internal const val REFINE_MILLIS = 2_500L
+    }
 }

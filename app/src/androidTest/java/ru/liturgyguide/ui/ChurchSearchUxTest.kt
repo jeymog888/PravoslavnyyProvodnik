@@ -87,7 +87,20 @@ class ChurchSearchUxTest {
         reveal("discovery_church_${hit.id}").assertTextContains(favorite.address, substring = true)
         compose.runOnIdle { assertEquals(listOf("Баум"), requests) }
         reveal("discovery_query").performTextReplacement("Мира")
-        reveal("discovery_saved_${catalog.id}").performClick()
+        // The soft keyboard can still be resizing the window after text replacement.
+        // Require a stationary hit area and one real tap. Do not retry the selection.
+        val target = reveal("discovery_saved_${catalog.id}")
+        var bounds = target.getBoundsInRoot()
+        var stable = android.os.SystemClock.uptimeMillis()
+        compose.waitUntil(5_000) {
+            val current = target.getBoundsInRoot()
+            if (current != bounds || current.height < 48.dp) {
+                bounds = current
+                stable = android.os.SystemClock.uptimeMillis()
+            }
+            android.os.SystemClock.uptimeMillis() - stable >= 250
+        }
+        target.assertIsDisplayed().performTouchInput { click(center) }
         compose.runOnIdle {
             assertEquals(listOf(catalog.id), selected)
             assertEquals(listOf("Баум"), requests)

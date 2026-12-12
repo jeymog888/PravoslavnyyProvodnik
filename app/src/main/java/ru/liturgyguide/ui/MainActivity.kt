@@ -110,6 +110,9 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     val preferences = remember { context.getSharedPreferences("guide_preferences", 0) }
     val churchStore = remember(preferences) { ChurchDirectoryStore(preferences) }
     val bookStore = remember(context) { BookReadingStore(context.getSharedPreferences("service_book_reading", 0)) }
+    // Published services can be opened from two different tabs. Preserve the parish
+    // and its selected day through settings, process restoration and part switches.
+    var publishedBookOrigin by rememberSaveable { mutableStateOf<String?>(null) }
     var bookRequestJson by rememberSaveable { mutableStateOf<String?>(null) }
     var bookOpeningIssue by rememberSaveable { mutableStateOf<String?>(null) }
     val bookRoute = remember(bookRequestJson) { BookRouteCodec.decode(bookRequestJson) }
@@ -175,6 +178,9 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     var internetSchedule by remember(internetSchedules, baseChurch) {
         mutableStateOf(baseChurch?.let(internetSchedules::cached))
     }
+    // One foreground import for an accepted building change. Passive launches and
+    // "other sites" stay on their original, more conservative paths.
+    var visitLookup by remember(internetSchedules) { mutableStateOf<String?>(null) }
     var scheduleRefresh by remember(baseChurch) { mutableIntStateOf(0) }
     var scheduleSourceOverride by remember(baseChurch) { mutableStateOf<String?>(null) }
     var scheduleCandidateConfirmation by remember(baseChurch) { mutableStateOf<String?>(null) }
@@ -359,6 +365,8 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     val currentVisibleScreen by rememberUpdatedState(visibleScreen)
     LaunchedEffect(internetSchedules, baseChurch, parishDay, scheduleRefresh) {
         val selected = baseChurch ?: return@LaunchedEffect
+        val visitRequested = visitLookup == selected.id
+        visitLookup = null
         val owner = scheduleSearchOwner
         val sequence = scheduleRefresh
         val automaticEpoch = automaticRefreshEpoch
@@ -375,6 +383,8 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         internetSchedule = (internetSchedule ?: InternetScheduleState(selected.id)).copy(loading = true)
         val result = if (candidate != null) internetSchedules.confirmCandidate(selected, candidate, now)
             else if (search && scheduleSourceOverride == null) internetSchedules.searchOtherSources(selected, now)
+            else if (visitRequested && sequence == 0 && scheduleSourceOverride == null)
+                internetSchedules.refreshForVisit(selected, now)
             else internetSchedules.refresh(selected, now, force = scheduleRefresh > 0, sourceOverride = scheduleSourceOverride)
         currentCoroutineContext().ensureActive()
         if (currentScheduleSearchOwner === owner && owner.isActive() && scheduleRefresh == sequence) {
@@ -519,11 +529,12 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     fun openBook(key: ServiceBookKey, journeyContext: BookJourneyContext? = null) {
         if (!key.isValid()) return
         val route = BookRoute(key, church?.id, journeyContext).validated() ?: return
+        publishedBookOrigin = null
         readingClue = null
         bookRequestJson = BookRouteCodec.encode(route)
         navigate(Screen.BOOK)
     }
-    fun openFreshBook(route: BookRoute, clue: ReadingClue? = null) {
+    fun openFreshBook(route: BookRoute, clue: ReadingClue? = null, published: Boolean = false) {
             if (route.parishId != church?.id) return
             val profile = route.parishId?.let(container.bookDedication.choices::readProfile) ?: PatronalProfileLookup.Absent
             if (profile == PatronalProfileLookup.Unreadable) {
@@ -547,6 +558,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
             // The same explicit clue can be requested again after leaving the reader.
             // Discard the dismissed banner only, never the persisted bookmark.
             if (clue != null && screen != Screen.BOOK) screenStateHolder.removeState(Screen.BOOK.name)
+            publishedBookOrigin = route.parishId.takeIf { published && screen == Screen.CHURCH }
             bookSession++
             readingClue = clue
             bookRequestJson = BookRouteCodec.encode(if (saved != null)
@@ -558,7 +570,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         stopAutomaticSourceSearch(expireCallbacks = true)
         openFreshBook(BookRoute(ServiceBookSelection.forCivilDate(date, kind, church, eveningMatins), church?.id), clue)
     }
-    fun openPublishedRoute(route: BookRoute) = openFreshBook(route)
+    fun openPublishedRoute(route: BookRoute) = openFreshBook(route, published = true)
     fun openPublishedBook(service: ParishService) {
         stopAutomaticSourceSearch(expireCallbacks = true)
         val evening = ServiceBookSelection.eveningTexts(service, church, WorshipKind.VESPERS)
@@ -701,6 +713,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
             if (!readingAcceptanceStore.confirmChurch(id)) { savingFailed(); return false }
         } else if (!clearAcceptedReading(id)) return false
         if (!hasChurchSelection || churchId != id) {
+            if (id != baseChurch?.id) visitLookup = id
             // These routes can be unmounted while the picker is open. rememberSaveable
             // inputs alone do not invalidate their restored state for a different church.
             screenStateHolder.removeState(Screen.CHURCH.name)
@@ -773,6 +786,8 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
             Screen.SETTINGS -> settingsOrigin
             Screen.SOURCES -> Screen.SETTINGS
             Screen.CHURCH -> churchOrigin
+            Screen.BOOK -> if (publishedBookOrigin != null && publishedBookOrigin == church?.id)
+                Screen.CHURCH else Screen.MAIN
             else -> Screen.MAIN
         }
         if (screen == Screen.MANUAL || (screen == Screen.ARRIVAL && destination == Screen.MAIN)) arrivalDraft = null
@@ -948,7 +963,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                                     true
                                 } else false
                             },
-                            onBack = { navigate(Screen.MAIN) },
+                            onBack = ::back,
                             onSettings = { settingsOrigin = Screen.BOOK; navigate(Screen.SETTINGS) },
                             onOpenUrl = { openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(it))) },
                             onOpenCommonLiturgy = { openReadingText(LocalDate.parse(request.date)) })

@@ -61,3 +61,15 @@ internal fun hasReviewableScheduleSources(church: Parish, state: InternetSchedul
         scheduleCandidateGroups(church, own).any { !it.alreadyChosen || it.conflicts.isNotEmpty() }
     } == true
 
+/** A directory match can be reviewed even when it must not replace the result of
+ * checking a specific site. Keep this presentation policy out of confirmation. */
+internal fun pendingSitesAreOnlyResult(state: InternetScheduleState?, church: Parish? = null): Boolean {
+    if (state == null || state.loading || state.publicationRejected || state.sourceHasWithdrawals ||
+        state.sourceNeedsVerification || state.sourceChangeBlock != ScheduleSourceChangeBlock.NONE ||
+        state.status != InternetScheduleStatus.NO_WEBSITE && state.status != InternetScheduleStatus.IDLE) return false
+    if (state.publication != null || state.regularSchedule != null || state.siteBinding != null ||
+        state.website.isNotBlank() || state.sourceUrl.isNotBlank() || state.customSource.isNotBlank() ||
+        state.configuredWebsite.isNotBlank() || !church?.website.isNullOrBlank() || !church?.schedule.isNullOrEmpty()) return false
+    return hasUnreviewedScheduleSources(state, church)
+}
+

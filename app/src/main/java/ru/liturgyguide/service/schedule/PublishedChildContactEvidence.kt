@@ -192,4 +192,5 @@ internal fun mergeFreshScheduleDiscoveries(parish: Parish, vararg results: Sched
         it.freshContactEvidence?.get(row.id)?.takeIf { proof -> proof.matchesFresh(parish, row) }
     }?.let { row.id to it } }.toMap()
     return ScheduleCandidateDiscovery(rows, observed, results.any { it.incomplete }, results.any { it.unavailable }, evidence)
+        .retainingConflicts(parish, results.flatMap { it.evidenceRows() })
 }

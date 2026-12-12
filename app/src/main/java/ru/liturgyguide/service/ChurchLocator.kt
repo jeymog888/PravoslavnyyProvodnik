@@ -16,6 +16,8 @@ import androidx.core.location.LocationManagerCompat
 class ChurchLocator(context: Context) : ChurchLocationSource {
     private val request = ForegroundLocationRequest(AndroidLocationGateway(context.applicationContext))
     override fun hasPermission(): Boolean = request.hasPermission()
+    override fun hasFinePermission(): Boolean = request.hasFinePermission()
+    override fun locateNearby(onResult: (ForegroundLocationResult) -> Unit) = request.locateNearby(onResult)
     override fun locateResult(maxAccuracyMeters: Float, maxLocationAgeMillis: Long,
         onResult: (ForegroundLocationResult) -> Unit) = request.locateResult(maxAccuracyMeters, maxLocationAgeMillis, onResult)
 
@@ -37,6 +39,8 @@ class ChurchLocator(context: Context) : ChurchLocationSource {
 internal class AndroidLocationGateway(private val context: Context) : ForegroundLocationGateway {
     private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val handler = Handler(Looper.getMainLooper())
+    override fun hasFinePermission(): Boolean =
+        context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     override fun hasPermission(): Boolean =
         context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

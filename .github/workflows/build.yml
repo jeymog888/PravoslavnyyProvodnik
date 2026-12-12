@@ -7,6 +7,16 @@ on:
     branches: [main, master]
   workflow_dispatch:
     inputs:
+      release_candidate:
+        description: "Отдельно проверить release и сохранить неподписанный APK с ревизией и SHA-256"
+        required: false
+        default: false
+        type: boolean
+      visit_only:
+        description: "На эмуляторе проверить 9 классов визита, включая все 4 класса temple_only. При выборе обоих запускаются 9"
+        required: false
+        default: false
+        type: boolean
       temple_only:
         description: "На эмуляторе проверить только поиск, карточку храма и выбор дня"
         required: false
@@ -23,7 +33,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Manual runs include cold emulator startup, IME checks and up to nine visit
+    # classes in the focused suite. Preserve the existing push/PR budget.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 45 || 30 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +71,9 @@ jobs:
       - name: Run Android interface tests
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          TEMPLE_TESTS: ${{ inputs.temple_only && '-Pandroid.testInstrumentationRunnerArguments.class=ru.liturgyguide.ui.ChurchDiscoveryScreenTest,ru.liturgyguide.ui.ChurchReadingEntryTest,ru.liturgyguide.ui.ChurchVisitFlowTest,ru.liturgyguide.ui.ChurchSearchUxTest' || '' }}
+          TEMPLE_TESTS: >-
+            ${{ inputs.visit_only && '-Pandroid.testInstrumentationRunnerArguments.class=ru.liturgyguide.ui.ChurchDiscoveryScreenTest,ru.liturgyguide.ui.ChurchReadingEntryTest,ru.liturgyguide.ui.ChurchVisitFlowTest,ru.liturgyguide.ui.ChurchSearchUxTest,ru.liturgyguide.ui.NearbyLocationFlowTest,ru.liturgyguide.ui.ScheduleAgendaNativeTest,ru.liturgyguide.ui.ParishCalendarFlowTest,ru.liturgyguide.ui.ParishStoryFlowTest,ru.liturgyguide.ui.ChurchSourceSummaryTest,ru.liturgyguide.ui.TodayArrivalPriorityTest,ru.liturgyguide.ui.BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp,ru.liturgyguide.ui.BookReaderPlaybackTest#explainingAPlayingParagraphStopsItAndKeepsTheLatestLineWithoutAHiddenChapterFeed,ru.liturgyguide.ui.BookJourneyNavigationTest#aCalendarBookReturnsToItsParishByBothBackActionsAfterStateRestoration' ||
+                inputs.temple_only && '-Pandroid.testInstrumentationRunnerArguments.class=ru.liturgyguide.ui.ChurchDiscoveryScreenTest,ru.liturgyguide.ui.ChurchReadingEntryTest,ru.liturgyguide.ui.ChurchVisitFlowTest,ru.liturgyguide.ui.ChurchSearchUxTest' || '' }}
         with:
           api-level: 35
           arch: x86_64
@@ -96,3 +110,73 @@ jobs:
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: ignore
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check APK audit safeguards on synthetic cases
+        run: python3 -B -m unittest discover -s scripts/harness/tests -p 'test_check_release_apk.py'
+
+      - name: Test, lint, and assemble unsigned release
+        run: ./gradlew --no-daemon --continue :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+
+      - name: Bind unsigned APK to checked-out revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git rev-parse HEAD)"
+          test "$revision" = "$GITHUB_SHA"
+          cd app/build/outputs/apk/release
+          test -s app-release-unsigned.apk
+          printf '%s\n' "$revision" > REVISION.txt
+          sha256sum app-release-unsigned.apk > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - name: Upload unsigned release candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-release
+          path: |
+            app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/apk/release/REVISION.txt
+            app/build/outputs/apk/release/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Upload release verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verification-reports
+          path: |
+            app/build/reports/tests/testReleaseUnitTest/
+            app/build/test-results/testReleaseUnitTest/*.xml
+            app/build/reports/lint-results-release.html
+            app/build/reports/lint-results-release.xml
+            app/build/reports/lint-results-release.txt
+          if-no-files-found: warn

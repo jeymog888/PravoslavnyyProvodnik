@@ -342,10 +342,12 @@ class ManualOtherSourceSearchFlowTest(private val dark: Boolean, private val chu
     private fun openOtherSourceSearch() {
         openEntry()
         if (!churchPage) reveal("main_content", "today_review_schedule_sources").performClick()
+        compose.openSourceReviewIfFolded()
         reveal("church_content", "find_other_schedule_sources").assertIsDisplayed()
     }
     private fun openSources() {
         compose.onNodeWithTag("nav_church").performClick()
+        compose.openSourceReviewIfFolded()
         reveal("church_content", "schedule_sources_heading").assertIsDisplayed()
     }
     private fun reveal(containerTag: String, tag: String): SemanticsNodeInteraction {

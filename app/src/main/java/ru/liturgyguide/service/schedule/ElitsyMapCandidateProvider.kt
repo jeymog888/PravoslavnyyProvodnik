@@ -112,6 +112,7 @@ class ElitsyMapCandidateProvider(
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { unavailable = true }
         return ScheduleCandidateDiscovery(candidates.distinctBy { it.id }, observed.distinct().take(200), incomplete = true, unavailable = unavailable)
+            .retainingConflicts(parish, candidates)
     }
 
     private suspend fun get(url: String, maximum: Int): ScheduleResponse {

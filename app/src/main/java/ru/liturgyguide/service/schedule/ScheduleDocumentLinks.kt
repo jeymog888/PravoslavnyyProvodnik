@@ -23,6 +23,7 @@ object ScheduleDocumentLinks {
     private val pageControl = Regex("(?iu)(?:следующ[а-яё]*\\s+страниц|предыдущ[а-яё]*\\s+страниц|страниц[а-яё]*\\s*\\d)")
     private val decorativeImage = Regex("(?iu)(?:^|[\\s/_.-])(logo|логотип|icon|иконка|tildacopy|t-tildalabel)(?=$|[\\s/_.-])")
 
+    private val raster = Regex("(?i)\\.(jpe?g|png|webp)(?:\\?|$)")
     private const val MAX_LINKS = 12
     private val monthWords = listOf("январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр")
     private val monthYear = Regex("(?iu)(?<![а-яё])((?:январ|феврал|апрел|июн|июл|сентябр|октябр|ноябр|декабр)[ьяе]|март[ае]?|ма[йяе]|август[ае]?)\\s+(20[0-9]{2})(?![0-9])")
@@ -146,6 +147,7 @@ object ScheduleDocumentLinks {
                 if (rank != 0) datedRanks[url] = maxOf(datedRanks[url] ?: Int.MIN_VALUE, rank)
             }
         }
+        val directImageChoices = mutableMapOf<String, String>()
         content.select("img[src],img[data-src],img[data-original],img[data-img-zoom-url]").take(30).forEach { picture ->
             // Lazy-loaded previews may be transparent placeholders. OCR needs the published
             // original, but every candidate still goes through the same public-URL policy.
@@ -160,8 +162,15 @@ object ScheduleDocumentLinks {
             val small = listOf("width", "height").mapNotNull { picture.attr(it).toIntOrNull() }.any { it < 150 }
             // A separate news article does not become a schedule because its sibling is one.
             if (small || (!schedule.containsMatchIn(label) && (requireDocumentLabel || !inSchedule(picture)))) return@forEach
-            links += ScheduleDocumentLink(url, page.baseUri(), true)
-            if (serviceSchedule.containsMatchIn(label)) explicitDocuments += url
+            // Only a clearly labelled, same-origin WordPress thumbnail may
+            // change rendition here. A page heading alone is not permission.
+            val chosen = directImageChoices.getOrPut(url) {
+                if (!visibleElement(picture) || !serviceSchedule.matches(picture.attr("alt").trim()) ||
+                    !ScheduleUrl.sameOrigin(page.baseUri(), url)) url
+                else readingImageUrl(picture, url, links, sameFile = true)
+            }
+            links += ScheduleDocumentLink(chosen, page.baseUri(), true)
+            if (serviceSchedule.containsMatchIn(label)) explicitDocuments += chosen
         }
         // Some calendars are server-rendered inside the parish's own frame. Keep the actual
         // published edge and scope: a foreign widget or an unrelated frame has no authority.
@@ -217,6 +226,57 @@ object ScheduleDocumentLinks {
         } }
         return Discovery(ranked, ranked.filter { !it.document && (it.url in pinned ||
             it.url in preferredHtml && (datedRanks[it.url] ?: 0) >= 0) }.mapTo(mutableSetOf()) { it.url }, frameUrls)
+    }
+
+    /** Pick one explicitly published width variant only for a new direct image.
+     * The declared aspect is a selection estimate; the decoder still enforces real bounds. */
+    internal fun readingImageUrl(picture: Element, base: String, alreadyAdmitted: List<ScheduleDocumentLink>,
+        sameFile: Boolean = false): String {
+        if (alreadyAdmitted.any { it.url == base } || picture.closest("a[href],picture") != null ||
+            ScheduleUrl.publicSource(picture.absUrl("src")) != base ||
+            listOf("data-img-zoom-url", "data-original", "data-src").any { picture.hasAttr(it) }) return base
+        return runCatching {
+            val width = picture.attr("width").toInt().also { require(it in 1..30_000) }
+            val height = picture.attr("height").toInt().also { require(it in 1..30_000) }
+            val declared = picture.attr("srcset")
+            val lazy = picture.attr("data-srcset")
+            require(declared.length <= 8_192 && lazy.length <= 8_192)
+            require(declared.isBlank() || lazy.isBlank() || declared == lazy)
+            val raw = declared.ifBlank { lazy }.also { require(it.length in 1..8_192) }
+            val suffix = "-${width}x${height}"
+            val stem = base.substringBeforeLast('.')
+            val format = base.substringAfterLast('.')
+            if (sameFile) require('?' !in base && stem.endsWith(suffix) &&
+                stem.removeSuffix(suffix).substringAfterLast('/').isNotBlank())
+            val entries = raw.split(',').also { require(it.size in 2..16) }.map { entry ->
+                val parts = entry.trim().split(Regex("\\s+")).also { require(it.size == 2) }
+                require(Regex("[1-9][0-9]{0,4}w").matches(parts[1]))
+                val candidateWidth = parts[1].dropLast(1).toInt().also { require(it <= 30_000) }
+                val resolved = URI(picture.baseUri()).resolve(parts[0])
+                require(resolved.rawFragment == null)
+                val url = requireNotNull(ScheduleUrl.publicSource(resolved.toString()))
+                require(raster.containsMatchIn(url) && !url.contains("/-/empty/", ignoreCase = true) &&
+                    ScheduleUrl.sameOrigin(base, url))
+                if (sameFile) {
+                    // Compare the published names only. Never synthesize a request URL.
+                    require('?' !in url && url.substringAfterLast('.') == format)
+                    val variant = url.substringBeforeLast('.')
+                    val original = stem.removeSuffix(suffix)
+                    val prefix = "$original-${candidateWidth}x"
+                    require(variant == original || variant.startsWith(prefix) &&
+                        variant.removePrefix(prefix).matches(Regex("[1-9][0-9]{0,4}")))
+                }
+                url to candidateWidth
+            }
+            require(entries.map { it.first }.distinct().size == entries.size &&
+                entries.map { it.second }.distinct().size == entries.size)
+            require(entries.singleOrNull { it.first == base }?.second == width)
+            entries.filter { (_, w) ->
+                val estimatedHeight = (w.toLong() * height + width - 1) / width
+                w >= width && estimatedHeight in 1..30_000 &&
+                    w.toLong() * estimatedHeight <= ScheduleDocumentExtractor.MAX_IMAGE_PIXELS
+            }.maxByOrNull { it.second }?.first ?: base
+        }.getOrDefault(base)
     }
 
     /** A frame is a separate document. A shared host and a generic schedule caption
@@ -393,8 +453,8 @@ internal class ScheduleNavigationIntent private constructor(
                 .filter { inArea(it, area) && visible(it, area) }.forEach { picture ->
                     val base = imageUrl(picture) ?: return@forEach
                     if (!usableImage(picture, base, area)) return@forEach
-                    val url = directImageChoices[base] ?: readingImageUrl(picture, admitted + extras)
-                        ?.takeIf { usableImage(picture, it, area) } ?: base
+                    val url = directImageChoices[base] ?: ScheduleDocumentLinks.readingImageUrl(picture, base, admitted + extras)
+                        .takeIf { usableImage(picture, it, area) } ?: base
                     if (usableImage(picture, url, area)) {
                         directImageChoices.putIfAbsent(base, url)
                         extras += ScheduleDocumentLink(url, response.url, true)
@@ -406,7 +466,6 @@ internal class ScheduleNavigationIntent private constructor(
 
     companion object {
         private val extension = Regex("(?i)\\.(pdf|jpe?g|png|webp)(?:\\?|$)")
-        private val raster = Regex("(?i)\\.(jpe?g|png|webp)(?:\\?|$)")
         private val decorative = Regex("(?iu)(?:^|[\\s/_.-])(logo|логотип|icon|иконка|tildacopy|t-tildalabel)(?=$|[\\s/_.-])")
         private const val excluded = "nav,header,footer,aside,[role=navigation],[role=complementary],[role=menu]," +
             "[role=menubar],.menu,.pager,.pagination,.modal,dialog,[role=dialog],#sidebar,.sidebar," +
@@ -456,38 +515,6 @@ internal class ScheduleNavigationIntent private constructor(
                 }
             }
 
-        /** Pick one explicitly published width variant only for a new direct image.
-         * The declared aspect is a selection estimate; the decoder still enforces real bounds. */
-        private fun readingImageUrl(picture: Element, alreadyAdmitted: List<ScheduleDocumentLink>): String? {
-            val base = imageUrl(picture) ?: return null
-            if (alreadyAdmitted.any { it.url == base } || picture.closest("a[href],picture") != null ||
-                ScheduleUrl.publicSource(picture.absUrl("src")) != base ||
-                listOf("data-img-zoom-url", "data-original", "data-src").any { picture.hasAttr(it) }) return base
-            return runCatching {
-                val width = picture.attr("width").toInt().also { require(it in 1..30_000) }
-                val height = picture.attr("height").toInt().also { require(it in 1..30_000) }
-                val raw = picture.attr("srcset").also { require(it.length in 1..8_192) }
-                val entries = raw.split(',').also { require(it.size in 2..16) }.map { entry ->
-                    val parts = entry.trim().split(Regex("\\s+")).also { require(it.size == 2) }
-                    require(Regex("[1-9][0-9]{0,4}w").matches(parts[1]))
-                    val candidateWidth = parts[1].dropLast(1).toInt().also { require(it <= 30_000) }
-                    val resolved = URI(picture.baseUri()).resolve(parts[0])
-                    require(resolved.rawFragment == null)
-                    val url = requireNotNull(ScheduleUrl.publicSource(resolved.toString()))
-                    require(raster.containsMatchIn(url) && !url.contains("/-/empty/", ignoreCase = true) &&
-                        ScheduleUrl.sameOrigin(base, url))
-                    url to candidateWidth
-                }
-                require(entries.map { it.first }.distinct().size == entries.size &&
-                    entries.map { it.second }.distinct().size == entries.size)
-                require(entries.singleOrNull { it.first == base }?.second == width)
-                entries.filter { (_, w) ->
-                    val estimatedHeight = (w.toLong() * height + width - 1) / width
-                    w >= width && estimatedHeight in 1..30_000 &&
-                        w.toLong() * estimatedHeight <= ScheduleDocumentExtractor.MAX_IMAGE_PIXELS
-                }.maxByOrNull { it.second }?.first ?: base
-            }.getOrDefault(base)
-        }
         private fun usableImage(picture: Element, url: String, area: Element): Boolean {
             val label = picture.attr("alt") + " " + picture.attr("title") + " " + decoded(url)
             val small = listOf("width", "height").mapNotNull { picture.attr(it).toIntOrNull() }.any { it < 150 }

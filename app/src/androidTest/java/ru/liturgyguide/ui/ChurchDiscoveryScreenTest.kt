@@ -568,6 +568,9 @@ class ChurchDiscoveryScreenTest {
         scrollTo("discovery_church_${place.id}").assertIsDisplayed()
         scrollTo("discovery_name_filter").performTextReplacement("Елисаветы")
         scrollTo("discovery_church_${place.id}").assertIsDisplayed()
+        scrollTo("discovery_name_filter").performTextReplacement("Елисаветинский")
+        scrollTo("discovery_church_${place.id}").assertIsDisplayed().assertTextContains(place.name)
+        compose.onNodeWithTag("discovery_saved_elisavetinsky_opalikha").assertDoesNotExist()
         compose.onNodeWithTag("discovery_empty").assertDoesNotExist()
         compose.onNodeWithTag("discovery_church_${place.id}").performClick()
         compose.runOnIdle {

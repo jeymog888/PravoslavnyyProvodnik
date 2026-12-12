@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -18,6 +19,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import ru.liturgyguide.model.Parish
+import ru.liturgyguide.service.ParishStories
+import ru.liturgyguide.service.ParishStory
 import ru.liturgyguide.service.discovery.MapContacts
 import ru.liturgyguide.service.schedule.*
 import java.time.LocalDate
@@ -64,7 +67,7 @@ internal fun parishPhone(value: String): String? =
 private fun SheetTitle(text: String, onClose: () -> Unit, tag: String, onBack: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("visit_back")) {
-            Icon(Icons.Default.ArrowBack, "Назад")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
         }
         Text(text, style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
             else MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
@@ -73,6 +76,7 @@ private fun SheetTitle(text: String, onClose: () -> Unit, tag: String, onBack: (
 }
 
 private enum class VisitTarget { INSIDE, OUTSIDE, DIAL, FAVORITE }
+private enum class ParishSection { CONTACTS, STORY, SITE }
 
 @Composable
 private fun VisitRow(label: String, icon: ImageVector, tag: String, note: String? = null,
@@ -122,7 +126,8 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
     var request by remember(source) { mutableIntStateOf(0) }
     var finished by remember(source) { mutableIntStateOf(0) }
     var result by remember(source) { mutableStateOf<VisitReport?>(null) }
-    var read by remember(source) { mutableStateOf(false) }
+    val story = remember(church) { ParishStories.forChurch(church) }
+    var section by remember(source, church.id, story) { mutableStateOf(ParishSection.CONTACTS) }
     val loading = request > finished
     LaunchedEffect(source, request) {
         if (source == null || request == 0) return@LaunchedEffect
@@ -134,16 +139,39 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
           catch (_: Exception) { null }
         finished = current
     }
-    val goBack: (() -> Unit)? = if (read) ({ read = false }) else null
+    val goBack: (() -> Unit)? = if (section == ParishSection.CONTACTS) null else ({ section = ParishSection.CONTACTS })
     val scroll = rememberScrollState()
     val moreScroll = rememberScrollState()
+    val storyScroll = rememberScrollState()
     val content: @Composable ColumnScope.() -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp)) {
-            SheetTitle(if (read) "На сайте прихода" else "О храме", onClose, "visit_close", goBack)
+            val title = when (section) {
+                ParishSection.CONTACTS -> "О храме"
+                ParishSection.SITE -> "На сайте прихода"
+                ParishSection.STORY -> when (story.scope) {
+                    ParishStory.Scope.BUILDING -> "Из истории храма"
+                    ParishStory.Scope.NAME -> "О названии"
+                    ParishStory.Scope.GENERAL -> "У входа"
+                }
+            }
+            val pageScroll = when (section) {
+                ParishSection.CONTACTS -> scroll
+                ParishSection.SITE -> moreScroll
+                ParishSection.STORY -> storyScroll
+            }
+            SheetTitle(title, onClose, "visit_close", goBack)
             Column(Modifier.fillMaxWidth().weight(1f, fill = false)
-                .verticalScroll(if (read) moreScroll else scroll).testTag("visit_scroll").padding(vertical = 8.dp),
+                .verticalScroll(pageScroll).testTag("visit_scroll").padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (read && source != null && link != null) {
+                if (section == ParishSection.STORY) {
+                    ParishStoryText(story)
+                    VisitGroup {
+                        story.sources.forEachIndexed { index, reference ->
+                            VisitRow(reference.label, Icons.Default.MenuBook, "visit_story_source_$index",
+                                target = VisitTarget.OUTSIDE) { open(reference.url) }
+                        }
+                    }
+                } else if (section == ParishSection.SITE && source != null && link != null) {
                     Text(link.host, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (loading) {
@@ -213,24 +241,31 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                             target = VisitTarget.FAVORITE, status = if (favorite) "В избранном" else "Не в избранном",
                             onClick = toggle)
                     }
+                    if (story.scope != ParishStory.Scope.GENERAL) {
+                        ParishStoryEntry(story) { section = ParishSection.STORY }
+                    }
                     if (source != null && link?.parishPage == true) {
                         ArrivalAction(if (finished > 0) "Сведения с сайта" else "Перед визитом",
-                            Icons.Default.MenuBook, { read = true; if (request == 0) request++ },
+                            Icons.Default.Language, { section = ParishSection.SITE; if (request == 0) request++ },
                             Modifier.testTag("visit_find"), subtitle = if (finished > 0) "Вернуться к результатам"
                                 else "Найти на сайте часы работы, как войти и что посмотреть")
+                    }
+                    if (story.scope == ParishStory.Scope.GENERAL) {
+                        ArrivalAction("Как узнать, кому посвящён храм?", Icons.Default.Info,
+                            { section = ParishSection.STORY }, Modifier.testTag("visit_story"))
                     }
                 }
             }
         }
     }
     // Material has already hidden this sheet on a swipe or system Back. Reopen just the
-    // parent level, keeping both scroll anchors and the request outside the modal's lifetime.
+    // parent level, keeping scroll anchors and the request outside the modal's lifetime.
     // The title arrow changes content in place and the close button always leaves both levels.
     var presentation by remember { mutableIntStateOf(0) }
     key(presentation) {
         GuideModalSheet(onDismiss = {
-            if (read) {
-                read = false
+            if (section != ParishSection.CONTACTS) {
+                section = ParishSection.CONTACTS
                 presentation++
             } else onClose()
         }, modifier = Modifier.testTag("church_visit_sheet"), content = content)

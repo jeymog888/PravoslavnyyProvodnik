@@ -294,6 +294,90 @@ class ScheduleWordPressPipelineTest {
         }
     }
 
+    @Test fun yesterdayAloneAllowsOneAdvertisedRescueAndKeepsTheOriginalWhenNoNewerEditionExists() = runBlocking {
+        for (result in listOf("available", "empty", "offline")) {
+            val calls = mutableListOf<String>()
+            val selected = parish()
+            val repo = InternetScheduleRepository(ScheduleTransport { url ->
+                calls += url
+                when {
+                    url == site -> response(url, page(service("2026-11-12")))
+                    isRest(url) -> rest(url, if (result == "empty") "[]" else rows(entry()))
+                    url == canonical && result == "offline" -> throw IOException("offline")
+                    url == canonical -> response(url, service(time = "07:45"))
+                    else -> error("Unexpected URL $url")
+                }
+            }, Cache(), siteResolver = noAlternative)
+            val state = repo.refreshForVisit(selected, now)
+            assertEquals(2, calls.count(::isRest))
+            assertEquals(if (result == "empty") 0 else 1, calls.count { it == canonical })
+            assertEquals(1, calls.count { it == site })
+            assertEquals(if (result == "available") canonical else site, state.publication?.sourceUrl)
+            assertEquals(if (result == "available") "2026-11-15" else "2026-11-12", state.publication?.events?.single()?.date)
+            assertEquals(if (result == "available") listOf("07:45") else emptyList<String>(),
+                selected.withInternetSchedule(state, now).schedule.map { it.time })
+            assertEquals(state, repo.cached(selected))
+        }
+    }
+
+    @Test fun localMidnightRetriesYesterdayOnlyCacheOnceAndDoesNotPollOnResume() = runBlocking {
+        val before = Instant.parse("2026-11-12T20:59:00Z")
+        val after = before.plusSeconds(120) // 00:01 Moscow, still the previous date in UTC.
+        val selected = parish()
+        val calls = mutableListOf<String>()
+        val repo = InternetScheduleRepository(ScheduleTransport { url ->
+            calls += url
+            if (url == site) response(url, page(service("2026-11-12")))
+            else rest(url, "[]")
+        }, Cache(), siteResolver = noAlternative)
+        assertEquals(InternetScheduleStatus.READY, repo.refresh(selected, before).status)
+        assertEquals(listOf(site), calls)
+        val next = repo.refresh(selected, after)
+        assertEquals(after.toString(), next.checkedAt)
+        assertEquals(2, calls.count { it == site })
+        assertEquals(2, calls.count(::isRest))
+        assertTrue(selected.withInternetSchedule(next, after).schedule.isEmpty())
+        assertEquals(next, repo.refresh(selected, after.plusSeconds(1)))
+        assertEquals(4, calls.size)
+    }
+
+    @Test fun selectedVisitPreservesOwnSafetyWriteThroughRescueAndDoesNotResurrectCancelledServices() = runBlocking {
+        val selected = parish()
+        val cache = Cache()
+        val repo = InternetScheduleRepository(ScheduleTransport { url ->
+            when {
+                url == site -> response(url, page("<h1>Ноябрь 2026</h1><h2>15 ноября - все службы отменены</h2>"))
+                isRest(url) -> rest(url, rows(entry()))
+                url == canonical -> response(url, service() + service("2026-11-16", "08:00"))
+                else -> error("Unexpected URL $url")
+            }
+        }, cache, siteResolver = noAlternative)
+        val result = repo.refreshForVisit(selected, now)
+        assertTrue(result.sourceHasWithdrawals)
+        assertEquals(listOf("2026-11-16"), result.publication?.events?.map { it.date })
+        assertEquals(result, repo.cached(selected))
+    }
+
+    @Test fun archiveCannotUnlockOtherSourcesAfterAnExplicitWithdrawal() = runBlocking {
+        val selected = parish()
+        val calls = mutableListOf<String>()
+        var body = page("<h1>Все службы отменены</h1>" + service())
+        var alternatives = 0
+        val repo = InternetScheduleRepository(ScheduleTransport { url ->
+            calls += url
+            response(url, body)
+        }, Cache(), siteResolver = ScheduleSiteResolver { alternatives++; null })
+        assertTrue(repo.refreshForVisit(selected, now).sourceHasWithdrawals)
+        body = service("2026-11-12")
+        val result = repo.refreshForVisit(selected, now.plusSeconds(1))
+        assertEquals(listOf(site, site), calls)
+        assertTrue(result.sourceHasWithdrawals)
+        assertTrue(result.publicationRejected)
+        assertNull(result.publication)
+        assertEquals(0, alternatives)
+        assertEquals(result, repo.cached(selected))
+    }
+
     @Test fun `ordinary safety conflict stops before advertised WordPress REST`() = runBlocking {
         val image = site + "schedule.jpg"
         val calls = mutableListOf<String>()

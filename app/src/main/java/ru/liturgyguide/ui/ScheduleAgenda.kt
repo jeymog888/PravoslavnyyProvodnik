@@ -46,7 +46,9 @@ internal fun scheduleAgenda(church: Parish?, state: InternetScheduleState?, now:
         it.hasCurrentParserRevision && it.sourceUrl == state.sourceUrl } ?: return null
     val source = ScheduleUrl.publicSource(publication.sourceUrl) ?: return null
     val zone = runCatching { ZoneId.of(church.timezone) }.getOrNull() ?: return null
-    if (runCatching { Instant.parse(publication.fetchedAt) }.isFailure) return null
+    if (runCatching { Instant.parse(publication.fetchedAt).atZone(zone) }.isFailure) return null
+    val owner = ScheduleEntityIdentity.fingerprint(church)
+    if (state.siteBinding?.let { it.selectedIdentity != owner } == true) return null
     val today = now.atZone(zone).toLocalDate()
     val grouped = sortedMapOf<LocalDate, LinkedHashMap<ParishService, java.time.LocalTime>>()
     for (event in publication.events) {
@@ -62,7 +64,7 @@ internal fun scheduleAgenda(church: Parish?, state: InternetScheduleState?, now:
     }
     if (days.isEmpty()) return null
     // Detach from a caller-owned mutable list before retaining the edition while the modal is open.
-    return ScheduleAgenda(ScheduleEntityIdentity.fingerprint(church), publication.copy(events = publication.events.toList()),
+    return ScheduleAgenda(owner, publication.copy(events = publication.events.toList()),
         source, today, state.status != InternetScheduleStatus.READY || !publication.isFresh(now), days)
 }
 
@@ -85,22 +87,26 @@ internal fun ScheduleAgendaEntry(church: Parish, state: InternetScheduleState?, 
     val currentInteraction by rememberUpdatedState(onInteraction)
     var opened by remember(church.id) { mutableStateOf<ScheduleAgenda?>(null) }
     if (agenda != null) TextButton(onClick = {
-        if (currentInteraction()) opened = current
+        // Each opening gets its own identity, even when the publication is unchanged.
+        if (opened == null && currentInteraction()) opened = current?.copy()
     }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("church_agenda_open")) {
         Text("Службы по датам")
     }
     opened?.let { displayed ->
         val valid = displayed.sameEdition(agenda)
-        ScheduleAgendaSheet(church.shortName.ifBlank { church.name }, displayed, valid, onDismiss = { opened = null },
+        fun close() { if (opened === displayed) opened = null }
+        DisposableEffect(displayed) { onDispose { close() } }
+        ScheduleAgendaSheet(church.shortName.ifBlank { church.name }, displayed, valid, onDismiss = ::close,
             onOpenService = { service ->
-                if (displayed.permits(current, service) && currentInteraction() && displayed.permits(current, service)) {
+                fun permitted() = opened === displayed && displayed.permits(current, service)
+                if (permitted() && currentInteraction() && permitted()) {
                     opened = null
                     currentOpen(service)
                 }
             }, onOpenSource = {
                 // The opening already stopped automatic search. Expiring it again here would
                 // invalidate Main's current URL callback before recomposition.
-                if (displayed.sameEdition(current)) currentUrl(displayed.sourceUrl)
+                if (opened === displayed && displayed.sameEdition(current)) currentUrl(displayed.sourceUrl)
             })
     }
 }
@@ -163,23 +169,7 @@ internal fun ScheduleAgendaSheet(churchName: String, agenda: ScheduleAgenda, val
                             style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     }
                     items(day.entries, key = { agendaServiceTag(it) }) { service ->
-                        Surface(color = if (valid) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.testTag(agendaServiceTag(service)).clickable(enabled = valid, role = Role.Button) { onOpenService(service) }
-                                .heightIn(min = 48.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(service.time, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                                        color = if (valid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (valid) Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.primary)
-                                }
-                                val title = serviceKindTitle(service.title) ?: service.title
-                                Text(title, style = MaterialTheme.typography.titleMedium)
-                                if (title != service.title) Text(service.title, style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        ScheduleServiceRow(service, agendaServiceTag(service), valid, onOpenService)
                     }
                 }
             }
@@ -188,3 +178,34 @@ internal fun ScheduleAgendaSheet(churchName: String, agenda: ScheduleAgenda, val
 }
 
 internal fun agendaServiceTag(service: ParishService) = "schedule_agenda_${service.date}_${service.time}_${service.kind.length}:${service.kind}_${service.title.length}:${service.title}"
+
+/** One civil start for the whole source line. A display title never replaces the occurrence. */
+@Composable
+internal fun ScheduleServiceRow(service: ParishService, tag: String, valid: Boolean,
+    onOpenService: ((ParishService) -> Unit)?) {
+    val large = LocalDensity.current.fontScale >= 1.3f || service.time.length > 5
+    val enabled = valid && onOpenService != null
+    val colors = MaterialTheme.colorScheme
+    val action = if (onOpenService == null) Modifier else
+        Modifier.clickable(enabled = enabled, role = Role.Button, onClickLabel = "Перейти к тексту") { onOpenService(service) }
+    Surface(color = if (valid) colors.surface else colors.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().testTag(tag).then(action).heightIn(min = 56.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            @Composable fun start() {
+                Text(service.time, style = MaterialTheme.typography.titleMedium,
+                    color = if (valid) colors.primary else colors.onSurfaceVariant)
+            }
+            if (!large) start()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (large) start()
+                Text(serviceKindTitle(service.title) ?: service.title, style = MaterialTheme.typography.titleSmall)
+                serviceSourceTitle(service.title)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+            }
+            if (enabled && !large) Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = colors.primary)
+        }
+    }
+}

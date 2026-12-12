@@ -140,6 +140,21 @@ class ArrivalScheduleTest {
         assertTrue(arrivalSchedule(church.copy(schedule = listOf(service("08:00"))), date, now, pending).entries.isEmpty())
     }
 
+    @Test fun aRejectionHidesPreviouslyProjectedTimesAndTheirPartialEditionLinkImmediately() {
+        val state = cached()
+        val projected = church.copy(schedule = listOf(service("12:30"), service("09:00", day = date.plusDays(1))),
+            sourceUrl = state.sourceUrl, scheduleKnownPartial = true)
+        assertEquals("12:30", arrivalSchedule(projected, date, now, state).featured?.time)
+        val rejected = state.copy(publicationRejected = true)
+        val day = arrivalSchedule(projected, date, now, rejected)
+        assertTrue(day.entries.isEmpty())
+        assertNull(day.featured)
+        assertNull(day.next)
+        assertFalse(day.knownPartial)
+        assertNull(day.sourceUrl)
+        assertEquals("12:30", arrivalSchedule(projected, date, now, rejected.copy(parishId = "other")).featured?.time)
+    }
+
     @Test fun anInferredYearNeverClaimsAnOngoingService() {
         val scheduled = church.copy(schedule = listOf(service("12:30")), sourceUrl = "https://example.org/schedule")
         assertEquals("Время из расписания храма", arrivalSchedule(scheduled, date, now,

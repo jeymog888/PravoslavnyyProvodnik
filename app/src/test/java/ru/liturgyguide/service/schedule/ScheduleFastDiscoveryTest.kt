@@ -62,6 +62,218 @@ class ScheduleFastDiscoveryTest {
         assertEquals(result, repo.cached(selected)); assertEquals(ScheduleImportPhase.FINISHED, repo.progress.value.phase)
     }
 
+    @Test fun visitLooksPastFreshSuggestionsUsingOneSessionAndOnlyImportsAnIndependentProof() = runBlocking {
+        for (warm in listOf(false, true)) {
+            val calls = CopyOnWriteArrayList<String>()
+            val batches = AtomicInteger()
+            val c = candidate().copy(sourceUrl = "https://proposal.example/")
+            val http = ScheduleTransport { url ->
+                calls += url
+                response(url, when {
+                    url == osmUrl -> osm("\"wikidata\":\"Q42\"")
+                    "wikidata.org" in url -> entity()
+                    url == source -> html
+                    else -> error("Never import the proposed URL")
+                })
+            }
+            val resolver = OpenScheduleSiteResolver(http, candidateProvider = ScheduleCandidateProvider { _, _ ->
+                batches.incrementAndGet()
+                ScheduleCandidateDiscovery(listOf(c))
+            })
+            val repo = InternetScheduleRepository(http, Cache(), siteResolver = resolver)
+            if (warm) {
+                assertEquals(InternetScheduleStatus.NO_WEBSITE, repo.refresh(selected, now).status)
+                assertEquals(listOf(osmUrl), calls.toList())
+                calls.clear()
+            }
+            val ready = repo.refreshForVisit(selected, now.plusSeconds(1))
+            assertEquals(InternetScheduleStatus.READY, ready.status)
+            assertEquals(ScheduleBindingMethod.EXACT_MAP_LINK, ready.siteBinding?.method)
+            assertEquals("09:00", ready.publication?.events?.single()?.time)
+            assertEquals(source, ready.publication?.sourceUrl)
+            assertEquals(1, batches.get())
+            assertEquals(3, calls.size)
+            assertEquals(osmUrl, calls.first())
+            assertTrue("wikidata.org" in calls[1])
+            assertEquals(source, calls.last())
+            assertNull(repo.takeSourceContinuation(selected, now.plusSeconds(1), ready, Any()))
+            assertEquals(ready, repo.cached(selected))
+            assertEquals(ready, repo.refreshForVisit(selected, now.plusSeconds(2)))
+            assertEquals(3, calls.size)
+        }
+    }
+
+    @Test fun visitDoesNotPromoteAgreementOrReviveDismissedAndConflictingOffers() = runBlocking {
+        for (kind in listOf("two offers", "no binding", "dismissed", "conflict")) {
+            val c = candidate()
+            val second = c.copy(provider = "another_index", providerObjectId = "43",
+                outcome = if (kind == "conflict") ScheduleIdentityOutcome.CONFLICT else ScheduleIdentityOutcome.INSUFFICIENT)
+            val cache = Cache()
+            if (kind == "dismissed") cache.seed(pending(c).copy(dismissedCandidateIds = listOf(c.id)))
+            val reads = AtomicInteger()
+            val proofs = AtomicInteger()
+            val resolver = object : ScheduleSiteResolver {
+                override suspend fun resolve(parish: Parish): ScheduleSite? {
+                    proofs.incrementAndGet()
+                    if (kind == "two offers") return null
+                    val binding = if (kind == "no binding") null else ScheduleEntityIdentity.bind(selected,
+                        source, osmUrl, selected.name, ScheduleBindingMethod.EXACT_MAP_LINK)
+                    return ScheduleSite(source, osmUrl, selected.name, binding)
+                }
+                override suspend fun candidates(parish: Parish, excludedUrls: Set<String>) = ScheduleCandidateDiscovery(listOf(c, second))
+                override suspend fun initialFastDiscovery(parish: Parish, excludedUrls: Set<String>) =
+                    ScheduleSourceDiscovery(ScheduleIdentityOutcome.INSUFFICIENT, candidates = candidates(parish, excludedUrls))
+            }
+            val repo = InternetScheduleRepository(ScheduleTransport { reads.incrementAndGet(); response(it, html) }, cache, siteResolver = resolver)
+            val result = repo.refreshForVisit(selected, now)
+            assertEquals(kind, 1, proofs.get())
+            assertEquals(kind, 0, reads.get())
+            assertNull(kind, result.publication)
+            assertNull(kind, result.siteBinding)
+            assertEquals(kind, result, repo.cached(selected))
+            if (kind == "dismissed") assertEquals(listOf(c.id), result.dismissedCandidateIds)
+            if (kind == "two offers") assertEquals(2, result.sourceCandidates.size)
+        }
+    }
+
+    @Test fun visitLosesAuthorityBeforeNewManualChoiceEvenBeforeThatChoiceWrites() = runBlocking {
+        val cache = Cache()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val choosing = CompletableDeferred<Unit>()
+        val confirm = CompletableDeferred<Unit>()
+        val manual = "https://manual.example/"
+        val repo = InternetScheduleRepository(ScheduleTransport { url ->
+            when (url) {
+                source -> { entered.complete(Unit); release.await() }
+                manual -> { choosing.complete(Unit); confirm.await() }
+                else -> error("Unexpected URL")
+            }
+            response(url, html)
+        }, cache, siteResolver = ScheduleSiteResolver {
+            ScheduleSite(source, osmUrl, selected.name, ScheduleEntityIdentity.bind(selected,
+                source, osmUrl, selected.name, ScheduleBindingMethod.EXACT_MAP_LINK))
+        })
+        withTimeout(5_000) {
+            val first = async { repo.refreshForVisit(selected, now) }
+            entered.await()
+            val choice = async { repo.refresh(selected, now.plusSeconds(1), force = true, sourceOverride = manual) }
+            choosing.await()
+            release.complete(Unit)
+            assertNull(first.await().publication)
+            assertEquals(0, cache.writes.get())
+            confirm.complete(Unit)
+            val accepted = choice.await()
+            assertEquals(manual, accepted.customSource)
+            assertEquals(manual, accepted.publication?.website)
+            assertEquals(accepted, repo.cached(selected))
+            assertEquals(1, cache.writes.get())
+        }
+    }
+
+    @Test fun visitHonoursRawConflictBeforeDeduplicationAndBeyondTheTwentyDisplaySlots() = runBlocking {
+        val offer = candidate()
+        val veto = offer.copy(outcome = ScheduleIdentityOutcome.CONFLICT)
+        val unrelated = (1..20).map { veto.copy(providerObjectId = "other-$it", sourceUrl = "https://other-$it.example/") }
+        for (kind in listOf("positive first", "negative first", "full cache", "overflow", "composite overflow")) {
+            val cache = Cache()
+            if (kind == "full cache") cache.seed(pending(*unrelated.toTypedArray()))
+            val raw = when (kind) {
+                "negative first" -> listOf(veto, offer)
+                "overflow", "composite overflow" -> unrelated + veto
+                else -> listOf(offer, veto)
+            }
+            val found = if (kind == "composite overflow") {
+                val combined = CompositeScheduleCandidateProvider(listOf(
+                    "first" to ScheduleCandidateProvider { _, _ -> ScheduleCandidateDiscovery(raw.take(10)) },
+                    "second" to ScheduleCandidateProvider { _, _ -> ScheduleCandidateDiscovery(raw.drop(10)) }
+                )).discover(selected, emptySet())
+                // One more production merge (Map + Own) must carry the veto too.
+                mergeFreshScheduleDiscoveries(selected, combined, ScheduleCandidateDiscovery())
+            } else ScheduleCandidateDiscovery(raw)
+            val proofs = AtomicInteger()
+            val fetches = AtomicInteger()
+            val resolver = object : ScheduleSiteResolver {
+                override suspend fun initialFastDiscovery(parish: Parish, excludedUrls: Set<String>) =
+                    ScheduleSourceDiscovery(ScheduleIdentityOutcome.INSUFFICIENT, candidates = found)
+                override suspend fun resolve(parish: Parish): ScheduleSite {
+                    proofs.incrementAndGet()
+                    return ScheduleSite(source, osmUrl, selected.name, ScheduleEntityIdentity.bind(selected,
+                        source, osmUrl, selected.name, ScheduleBindingMethod.EXACT_MAP_LINK))
+                }
+            }
+            val repo = InternetScheduleRepository(ScheduleTransport { fetches.incrementAndGet(); response(it, html) }, cache, siteResolver = resolver)
+            val result = repo.refreshForVisit(selected, now)
+            assertEquals(kind, 1, proofs.get())
+            assertEquals(kind, 0, fetches.get())
+            assertNull(kind, result.publication)
+            assertNull(kind, result.siteBinding)
+            assertTrue(kind, result.sourceCandidates.size <= 20)
+            assertTrue(kind, result.sourceCandidates.all { it.explicitConflict })
+            assertEquals(kind, veto, result.sourceCandidates.first())
+            assertEquals(kind, result, repo.cached(selected))
+        }
+    }
+
+    @Test fun invalidForeignIdentityCannotSupplyAVetoEvenWhenItPrecedesTheValidOffer() {
+        val offer = candidate()
+        val unrelated = offer.copy(selectedIdentity = "b".repeat(64), outcome = ScheduleIdentityOutcome.CONFLICT)
+        assertEquals(listOf(offer), mergeCandidateEvidence(selected, emptyList(), listOf(unrelated, offer)))
+        val decoded = ScheduleCacheCodec.decode(ScheduleCacheCodec.encode(pending(offer, offer.copy(
+            outcome = ScheduleIdentityOutcome.CONFLICT))), selected)
+        assertEquals(ScheduleIdentityOutcome.CONFLICT, decoded?.sourceCandidates?.single()?.outcome)
+    }
+
+    @Test fun independentWriterWinsOverVisitDuringProofImportAndLateSafetyObservation() = runBlocking {
+        for (stage in listOf("proof", "import", "safety")) {
+            val cache = Cache()
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val calls = AtomicInteger()
+            val resolver = ScheduleSiteResolver {
+                if (stage == "proof") { entered.complete(Unit); release.await() }
+                ScheduleSite(source, osmUrl, selected.name, ScheduleEntityIdentity.bind(selected,
+                    source, osmUrl, selected.name, ScheduleBindingMethod.EXACT_MAP_LINK))
+            }
+            val repo = InternetScheduleRepository(ScheduleTransport { url ->
+                calls.incrementAndGet()
+                entered.complete(Unit)
+                release.await()
+                response(url, if (stage == "safety") "<h1>Все службы отменены</h1>$html" else html)
+            }, cache, siteResolver = resolver)
+            val work = async { repo.refreshForVisit(selected, now) }
+            withTimeout(5_000) { entered.await() }
+            val next = pending().copy(website = "https://other.example/", sourceUrl = "https://other.example/",
+                customSource = "https://other.example/", publicationRejected = true, sourceHasWithdrawals = true)
+            cache.seed(next)
+            release.complete(Unit)
+            assertEquals(stage, next, withTimeout(5_000) { work.await() })
+            assertEquals(stage, next, repo.cached(selected))
+            assertEquals(stage, 0, cache.writes.get())
+            assertEquals(stage, if (stage == "proof") 0 else 1, calls.get())
+        }
+    }
+
+    @Test fun visitCancellationInFullGraphCannotLeaveAnImplicitContinuationOrPublishAProposal() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val cache = Cache()
+        val http = ScheduleTransport { url ->
+            if (url == osmUrl) response(url, osm("\"wikidata\":\"Q42\""))
+            else { entered.complete(Unit); awaitCancellation() }
+        }
+        val resolver = OpenScheduleSiteResolver(http, candidateProvider = ScheduleCandidateProvider { _, _ ->
+            ScheduleCandidateDiscovery(listOf(candidate()))
+        })
+        val repo = InternetScheduleRepository(http, cache, siteResolver = resolver)
+        val work = async { repo.refreshForVisit(selected, now) }
+        withTimeout(5_000) { entered.await() }
+        work.cancelAndJoin()
+        assertTrue(work.isCancelled)
+        assertEquals(0, cache.writes.get())
+        assertNull(repo.takeSourceContinuation(selected, now, repo.cached(selected), Any()))
+        assertEquals(ScheduleImportPhase.FINISHED, repo.progress.value.phase)
+    }
+
     @Test fun realCompositeThirtySecondTimeoutRetainsReadyNeighborAndMemoWithoutEnteringHeavyGraph() = runBlocking {
         val c = candidate().copy(provider = "source_a")
         val calls = CopyOnWriteArrayList<String>(); val aCalls = AtomicInteger(); val bCalls = AtomicInteger()
@@ -221,6 +433,58 @@ class ScheduleFastDiscoveryTest {
         val result = InternetScheduleRepository(http, Cache(), siteResolver = resolver).refresh(selected, now)
         assertEquals(InternetScheduleStatus.READY, result.status); assertEquals(alternative, result.website)
         assertEquals(1, calls.count { it == osmUrl }); assertEquals(1, calls.count { it == source }); assertEquals(1, calls.count { it == alternative })
+    }
+
+    @Test fun visitLooksBeyondYesterdayOnlyProvedSiteButNeverSwapsAnArchiveForAnotherArchive() = runBlocking {
+        val alternative = "https://other-own.example/"
+        val yesterday = html.replace("2026-11-13", "2026-11-12")
+        for (fresh in listOf(true, false)) {
+            val calls = CopyOnWriteArrayList<String>()
+            val http = ScheduleTransport { url ->
+                calls += url
+                response(url, when {
+                    url == osmUrl -> osm("\"website\":\"$source\",\"wikidata\":\"Q42\"")
+                    url == source -> yesterday
+                    "wikidata.org" in url -> entity(alternative)
+                    url == alternative -> if (fresh) html else yesterday
+                    else -> error("Unexpected URL")
+                })
+            }
+            val resolver = OpenScheduleSiteResolver(http, candidateProvider = ScheduleCandidateProvider { _, _ ->
+                error("Both sources have independent evidence")
+            })
+            val repo = InternetScheduleRepository(http, Cache(), siteResolver = resolver)
+            val ready = repo.refreshForVisit(selected, now)
+            assertEquals(4, calls.size)
+            assertEquals(1, calls.count { it == osmUrl })
+            assertEquals(1, calls.count { it == alternative })
+            assertEquals(if (fresh) alternative else source, ready.publication?.website)
+            assertEquals(if (fresh) 1 else 0, selected.withInternetSchedule(ready, now).schedule.size)
+            assertEquals(ready, repo.cached(selected))
+        }
+    }
+
+    @Test fun explicitVisitKeepsManualSourceAndDoesNotSwitchAnUnverifiedChurchBehindTheUser() = runBlocking {
+        for (pendingCheck in listOf(false, true)) {
+            val old = pending().copy(status = InternetScheduleStatus.UNAVAILABLE, website = source, sourceUrl = source,
+                customSource = if (pendingCheck) "" else source, sourceNeedsVerification = pendingCheck)
+            val cache = Cache().apply { seed(old) }
+            val alternative = "https://other-own.example/"
+            val calls = CopyOnWriteArrayList<String>()
+            val repo = InternetScheduleRepository(ScheduleTransport { url ->
+                calls += url
+                response(url, html.replace("2026-11-13", "2026-11-12"))
+            }, cache, siteResolver = ScheduleSiteResolver {
+                ScheduleSite(alternative, osmUrl, selected.name, ScheduleEntityIdentity.bind(selected,
+                    alternative, osmUrl, selected.name, ScheduleBindingMethod.EXACT_MAP_LINK))
+            })
+            val ready = repo.refreshForVisit(selected, now)
+            assertEquals(if (pendingCheck) emptyList<String>() else listOf(source), calls.toList())
+            assertEquals(source, ready.website)
+            assertEquals(old.customSource, ready.customSource)
+            assertEquals(pendingCheck, ready.sourceNeedsVerification)
+            assertEquals(ready, repo.cached(selected))
+        }
     }
 
     @Test fun rawAndMergedEligibilityRejectStaleDuplicateMalformedDisplacedAndUnusableRows() {

@@ -151,6 +151,65 @@ class ForegroundLocationRequestTest {
         gateway.assertStopped()
     }
 
+    @Test fun nearbyPrefersFreshGpsOverImpreciseCacheAndFirstNetworkReply() {
+        val gateway = Gateway().apply { cached["network"] = fix(1800f) }
+        val results = mutableListOf<ForegroundLocationResult>()
+        ForegroundLocationRequest(gateway).locateNearby(results::add)
+        assertTrue(results.isEmpty())
+        gateway.emit("network", gateway.fix(700f))
+        assertTrue(results.isEmpty())
+        val gps = gateway.fix(12f)
+        gateway.emit("gps", gps)
+        requireNotNull(gateway.refinement).action()
+        gateway.fireDeadline()
+        assertEquals(listOf(ForegroundLocationResult.Located(gps)), results)
+        gateway.assertStopped()
+    }
+
+    @Test fun nearbyRejectsAOneMinuteOldFixAndDoesNotWaitWhenOnlyCoarseIsAllowed() {
+        val gateway = Gateway().apply {
+            fine = false
+            cached["gps"] = fix(2f).copy(elapsedRealtimeNanos = elapsedRealtimeNanos() - 60_000_000_000L)
+        }
+        val results = mutableListOf<ForegroundLocationResult>()
+        ForegroundLocationRequest(gateway).locateNearby(results::add)
+        assertTrue(results.isEmpty())
+        gateway.emit("network", gateway.fix(1500f))
+        assertEquals(listOf(ForegroundLocationResult.Located(gateway.fix(1500f))), results)
+        assertNull(gateway.refinement)
+        gateway.assertStopped()
+    }
+
+    @Test fun nearbyBoundedRefinementDeliversOnlyTheBestAvailableSampleOnce() {
+        val gateway = Gateway()
+        val results = mutableListOf<ForegroundLocationResult>()
+        ForegroundLocationRequest(gateway).locateNearby(results::add)
+        gateway.emit("network", gateway.fix(1400f))
+        gateway.emit("gps", gateway.fix(100f))
+        gateway.emit("network", gateway.fix(600f))
+        assertTrue(results.isEmpty())
+        requireNotNull(gateway.refinement).action()
+        gateway.emit("gps", gateway.fix(10f))
+        assertEquals(listOf(ForegroundLocationResult.Located(gateway.fix(100f))), results)
+        gateway.assertStopped()
+    }
+
+    @Test fun stoppingOrRevokingFineDuringRefinementNeverLeaksTheRetainedPosition() {
+        for (cancel in listOf(true, false)) {
+            val gateway = Gateway()
+            val results = mutableListOf<ForegroundLocationResult>()
+            val request = ForegroundLocationRequest(gateway)
+            request.locateNearby(results::add)
+            gateway.emit("network", gateway.fix(700f))
+            if (cancel) request.stop() else gateway.fine = false
+            requireNotNull(gateway.refinement).action()
+            gateway.emit("gps", gateway.fix(15f))
+            if (cancel) assertTrue(results.isEmpty())
+            else assertEquals(listOf(ForegroundLocationResult.Failed(LocationFailure.PERMISSION)), results)
+            gateway.assertStopped()
+        }
+    }
+
     private class Gateway : ForegroundLocationGateway {
         var fine = true; var coarse = true; var enabled: Boolean? = true
         var available = listOf("network", "gps")
@@ -161,6 +220,8 @@ class ForegroundLocationRequestTest {
         val cachedReads = mutableListOf<String>(); val subscriptionAttempts = mutableListOf<String>()
         val subscriptions = mutableListOf<Subscription>()
         var timer: Timer? = null
+        var refinement: Timer? = null
+        override fun hasFinePermission() = fine
         class Subscription(val provider: String, val callback: (ForegroundLocationFix) -> Unit) { var cancelled = false }
         class Timer(val action: () -> Unit) { var cancelled = false }
         override fun hasPermission() = fine || coarse
@@ -185,6 +246,10 @@ class ForegroundLocationRequestTest {
         }
         override fun elapsedRealtimeNanos() = 300_000_000_000L
         override fun after(delayMillis: Long, action: () -> Unit): LocationCancellation {
+            if (delayMillis == 2_500L) {
+                val short = Timer(action).also { refinement = it }
+                return LocationCancellation { short.cancelled = true }
+            }
             assertEquals(20_000L, delayMillis)
             val newTimer = Timer(action).also { timer = it }
             return LocationCancellation { newTimer.cancelled = true }
@@ -192,6 +257,9 @@ class ForegroundLocationRequestTest {
         fun fix(accuracy: Float = 30f) = ForegroundLocationFix(55.77, 37.63, accuracy, elapsedRealtimeNanos())
         fun emit(provider: String, fix: ForegroundLocationFix) = subscriptions.last { it.provider == provider }.callback(fix)
         fun fireDeadline() = requireNotNull(timer).action()
-        fun assertStopped() { assertTrue(subscriptions.all { it.cancelled }); assertTrue(timer == null || timer!!.cancelled) }
+        fun assertStopped() {
+            assertTrue(subscriptions.all { it.cancelled }); assertTrue(timer == null || timer!!.cancelled)
+            assertTrue(refinement == null || refinement!!.cancelled)
+        }
     }
 }

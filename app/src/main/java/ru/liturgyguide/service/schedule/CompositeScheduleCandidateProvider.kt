@@ -42,5 +42,6 @@ class CompositeScheduleCandidateProvider(
             }
         }
         ScheduleCandidateDiscovery(candidates, observed, results.any { it.incomplete }, results.any { it.unavailable })
+            .retainingConflicts(parish, results.flatMap { it.evidenceRows() })
     }
 }

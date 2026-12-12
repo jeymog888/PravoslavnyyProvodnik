@@ -28,6 +28,28 @@ internal fun ScheduleSourceChangeNotice(state: InternetScheduleState) {
         modifier = Modifier.fillMaxWidth().testTag("schedule_source_change_blocked").semantics { liveRegion = LiveRegionMode.Polite })
 }
 
+/** A suggestion is not a schedule. Keep the optional investigation below the day and help. */
+@Composable
+internal fun ScheduleSourceSummary(groups: List<ScheduleCandidateGroup>, state: InternetScheduleState, review: () -> Unit) {
+    val blocked = groups.any { it.conflicts.isNotEmpty() || it.blockedByHistory }
+    val chosen = groups.any { it.alreadyChosen } || state.siteBinding != null || state.publication != null
+    val message = when {
+        blocked -> "Сведения об источниках расходятся. Не полагайтесь на неподтверждённое время."
+        chosen -> "Здесь можно проверить, откуда взято расписание, и сверить адрес храма."
+        state.loading -> "Проверяем, какие сайты относятся к этому храму."
+        else -> "Не удалось подтвердить сайт храма. Если вы знаете его адрес, помогите сверить данные."
+    }
+    Column(Modifier.fillMaxWidth().testTag("church_sources_summary"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(message, style = MaterialTheme.typography.bodyMedium,
+            color = if (blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = review, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .testTag("review_schedule_sources").semantics { stateDescription = "Список свёрнут" }) {
+            Text(if (chosen) "Источники расписания" else "Проверить сайты", Modifier.weight(1f))
+            Icon(Icons.Default.ExpandMore, null)
+        }
+    }
+}
+
 /** Group only the presentation. Every action still owns a current raw candidate ID. */
 @Composable
 internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleState,
@@ -57,7 +79,9 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
             .singleOrNull { it.sourceUrl == url }
 
     Column(Modifier.fillMaxWidth().testTag("schedule_candidate_choices"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (compactPending) Text("Сайт еще не выбран. Сверьте храм и адрес", style = MaterialTheme.typography.bodySmall,
+        val canConfirm = groups.any { it.confirmationCandidate != null && !it.blockedByHistory }
+        if (compactPending) Text(if (canConfirm) "Сверьте храм и адрес перед выбором сайта"
+            else "Можно открыть сайт и сверить адрес. Источник пока не подтверждён.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("schedule_pending_context"))
         else {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -67,7 +91,8 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
             churchAddressLine(church).takeIf(String::isNotBlank)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Сверьте название и адрес храма на сайте. Если они совпадают, нажмите «Выбрать сайт». Попробуем найти расписание.",
+            Text(if (canConfirm) "Сверьте название и адрес храма на сайте. Если они совпадают, нажмите «Выбрать сайт». Попробуем найти расписание."
+                else "Откройте сайт, чтобы сверить адрес. Для выбора нового источника пока недостаточно данных.",
                 style = MaterialTheme.typography.bodyMedium)
             if (showSearchDiagnostic && state.candidateSearchUnavailable) Text("Не все источники удалось проверить. Можно повторить поиск",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

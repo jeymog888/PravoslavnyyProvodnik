@@ -142,12 +142,30 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
     val kind = featured?.let { ServiceBookSelection.kindFor(it.title) }
     val format = remember { DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")) }
     val loading = ownState?.loading == true
-    val reviewSources = sourceChurch != null && hasReviewableScheduleSources(sourceChurch, ownState)
+    val reviewSources = remember(sourceChurch, ownState) {
+        sourceChurch != null && hasReviewableScheduleSources(sourceChurch, ownState)
+    }
+    val reviewAvailable by rememberUpdatedState(reviewSources && sourceSearchActive == null && !loading)
+    val selectedHost = remember(church, ownState, reviewSources) {
+        if (reviewSources && church != null) churchSourceLink(scheduleSourceFor(church, ownState), null)?.host else null
+    }
     val phase = importProgress?.takeIf { it.parishId == church?.id }?.phase
     val loadingTitle = when (phase) {
         ScheduleImportPhase.FINDING_SITE -> "Находим сайт храма"
         ScheduleImportPhase.READING_DOCUMENT -> "Читаем расписание из документа"
         else -> "Обновляем расписание"
+    }
+
+    @Composable fun ReviewOtherSites() {
+        // The automatic search strip already owns its own review action and return point.
+        if (!reviewSources || sourceSearchActive != null) return
+        TextButton(onClick = {
+            if (reviewAvailable && currentSourceReviewOwner == sourceReviewOwner && currentChurchId == church?.id)
+                (onReviewScheduleSources ?: onChurchDetails)()
+        }, enabled = !loading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .testTag("today_review_schedule_sources")) {
+            Text(if (selectedHost == null) "Проверить найденные сайты" else "Посмотреть другие сайты")
+        }
     }
 
     fun open(service: ParishService) {
@@ -177,8 +195,11 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
         val bookmark = lastBook
         val resume: @Composable () -> Unit = {
             if (bookmark != null) {
+                val bookDay = LocalDate.parse(bookmark.key.date)
+                val bookmarkFormat = if (bookDay.year == today.year) format
+                    else DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))
                 ArrivalAction("Продолжить чтение", Icons.Default.Bookmark, { onResumeBook(bookmark) }, Modifier.testTag("resume_book"),
-                    subtitle = bookmark.key.worship.title + " · " + LocalDate.parse(bookmark.key.date).format(format))
+                    subtitle = bookmark.key.worship.title + " · " + bookDay.format(bookmarkFormat))
             }
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("main_content"), state = listState,
@@ -222,9 +243,24 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                     item(key = "today_reading") {
                         ArrivalCard(Modifier.testTag("today_reading_card")) {
                             if (showQuestion) ReadingByObservation("today", correct, choose, wide)
-                            else ReadingHint(guidance, date, "today", correct,
-                                onRead = { worship, evening -> onOpenBook(date, worship, evening) },
-                                onSource = onOpenScheduleUrl, previous = previousPrompt)
+                            else {
+                                // A pattern or a reading suggestion is not a dated service.
+                                // Keep the same action above a retained prompt when a time arrives late.
+                                val askFirst = date == today && (previousPrompt != null ||
+                                    guidance.regular.isNotEmpty() || guidance.prompt(date) != null)
+                                if (askFirst) {
+                                    Text("Выберите, что видите или слышите в храме.",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Button(onClick = correct, shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("today_correct_service")) {
+                                        Text("Узнать службу")
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                                ReadingHint(guidance, date, "today", if (askFirst) null else correct,
+                                    onRead = { worship, evening -> onOpenBook(date, worship, evening) },
+                                    onSource = onOpenScheduleUrl, previous = previousPrompt)
+                            }
                         }
                     }
                 }
@@ -280,8 +316,26 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                     SelectedChurchRow(church, "today_church_card", onFindChurch)
                 }
                 item(key = "today_days") {
-                    ServiceDays(today, date, "today_day", onSourceSearchInteraction) {
-                        selectDay(it)
+                    ServiceDays(today, date, "today_day", onSourceSearchInteraction, church = church,
+                        state = ownState, now = now, onOpenService = onOpenService ?: { open(it) }) { selectDay(it) }
+                    if (loading || (date == today && featured == null && personalStart == null && sourceSearchActive == null)) {
+                        val status = when {
+                            loading -> loadingTitle
+                            ownState?.publicationRejected == true -> "Уточните время у прихода"
+                            ownState?.sourceHasWithdrawals == true -> "В расписании есть изменения"
+                            ownState?.sourceNeedsVerification == true -> "Нужно проверить источник"
+                            ownState?.sourceChangeBlock == ScheduleSourceChangeBlock.CONFLICT -> "Проверьте название и адрес"
+                            ownState?.status == InternetScheduleStatus.UNAVAILABLE -> "Не удалось обновить расписание"
+                            else -> "Точное время пока неизвестно"
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Schedule, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag(if (loading) "today_schedule_loading" else "today_schedule_status")
+                                    .semantics { liveRegion = LiveRegionMode.Polite })
+                        }
                     }
                 }
                 // Once reached, this group stays in place even if a publication arrives.
@@ -296,6 +350,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                             Text(date.format(format), style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("today_service_date"))
                         }
+                        ownState?.let { ScheduleSourceChangeNotice(it) }
                         if (featured != null) {
                             Text(featured.time, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.testTag("today_service_time"))
@@ -350,26 +405,29 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                                 if (schedule?.yearInferred == true) Text("Год не указан - проверьте дату в расписании",
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.testTag("today_empty_inferred_year"))
-                                val description = scheduleEmptyDescription(ownState, onOpenScheduleSource != null, church, schedule?.knownPartial == true)
-                                if (schedule?.knownPartial == true) PartialScheduleNotice(schedule.sourceUrl, onOpenScheduleUrl, "today_empty", description)
-                                else Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val description = churchScheduleNote(church, ownState, onOpenScheduleSource != null,
+                                    schedule?.knownPartial == true, canClarify = false, canImport = posterImport != null)
+                                if (schedule?.knownPartial == true) PartialScheduleNotice(schedule.sourceUrl, onOpenScheduleUrl, "today_empty",
+                                    description ?: "Не все записи удалось прочитать. Проверьте выбранную дату на сайте храма")
+                                else if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             schedule?.next?.let { offer ->
                                 UpcomingScheduleOffer(offer, "today", onOpenService ?: { open(it) }, onOpenScheduleUrl,
                                     partialDescription = scheduleEmptyDescription(ownState, onOpenScheduleSource != null, church, offer.knownPartial))
                             }
-                            if (reviewSources && sourceSearchActive == null) Button(onClick = {
-                                if (currentSourceReviewOwner == sourceReviewOwner && currentChurchId == church.id)
-                                    (onReviewScheduleSources ?: onChurchDetails)()
-                            }, enabled = !loading,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("today_review_schedule_sources")) {
-                                Text("Проверить сайты")
+                            if (selectedHost != null && onOpenScheduleSource != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Default.Language, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(selectedHost, style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("today_source_host"))
+                                }
                             }
+                            if (!hasRule) ScheduleCheckReceipt(ownState, church.timezone,
+                                Modifier.testTag("today_schedule_checked"), church, null, now, statusAlreadyShown = schedule?.next == null)
                             if (!loading) OutlinedButton(onClick = onRefresh,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("today_refresh_schedule")) {
                                 Icon(Icons.Default.Refresh, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)); Text("Обновить расписание")
                             }
-                            posterImport?.invoke()
                             if (schedule?.knownPartial != true || schedule.sourceUrl == null || onOpenScheduleUrl == null) onOpenScheduleSource?.let { source ->
                                 OutlinedButton(onClick = source, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                     .testTag("today_schedule_source")) {
@@ -393,17 +451,13 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                                     Spacer(Modifier.width(12.dp)); Text("Указать сайт")
                                 }
                             }
-                        }
-                        if (loading) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text(loadingTitle, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("today_schedule_loading"))
+                            posterImport?.invoke()
+                            ReviewOtherSites()
                         }
                         if (onOpenService != null && onOpenScheduleUrl != null)
                             ScheduleAgendaEntry(church, ownState, now, onOpenService, onOpenScheduleUrl, onSourceSearchInteraction)
-                        if (guidance?.regular.isNullOrEmpty()) {
-                            ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("today_schedule_checked"), church, featured, now,
-                                statusAlreadyShown = featured == null && schedule?.next == null)
-                        }
+                        if (featured != null) ScheduleCheckReceipt(ownState, church.timezone,
+                            Modifier.testTag("today_schedule_checked"), church, featured, now)
                     }
                 }
             }
@@ -425,7 +479,10 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                         onOpenScheduleSource?.takeIf { featured != null }?.let { source ->
                             ArrivalAction("Расписание на сайте", Icons.Default.OpenInNew, source, Modifier.testTag("today_schedule_source"))
                         }
-                        if (featured != null) posterImport?.invoke()
+                        if (featured != null) {
+                            posterImport?.invoke()
+                            ReviewOtherSites()
+                        }
                         ArrivalAction("Сайт и сведения о храме", Icons.Default.Info, onChurchDetails, Modifier.testTag("today_church_details"))
                     }
                 }

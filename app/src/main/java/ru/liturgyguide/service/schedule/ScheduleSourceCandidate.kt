@@ -28,7 +28,26 @@ data class ScheduleCandidateDiscovery(
     val incomplete: Boolean = true,
     val unavailable: Boolean = false,
     @Transient val freshContactEvidence: Map<String, PublishedChildContactEvidence>? = null,
+    // The display/cache cap must not discard a veto during this request.
+    @Transient internal val overflowConflicts: List<ScheduleSourceCandidate> = emptyList(),
 )
+
+internal val ScheduleSourceCandidate.explicitConflict: Boolean
+    get() = outcome == ScheduleIdentityOutcome.CONFLICT && !verificationUnavailable
+
+internal fun ScheduleCandidateDiscovery.evidenceRows(): List<ScheduleSourceCandidate> =
+    if (overflowConflicts.isEmpty()) candidates else candidates + overflowConflicts.filter { it.explicitConflict }
+
+/** Reclaim a negative even if a provider merge already selected a positive
+ * with the same ID or filled all twenty display slots. Never promote overflow. */
+internal fun ScheduleCandidateDiscovery.retainingConflicts(parish: Parish,
+    raw: List<ScheduleSourceCandidate>): ScheduleCandidateDiscovery {
+    val conflicts = raw.filter { it.explicitConflict && it.validFor(parish) }.distinctBy { it.id }
+    if (conflicts.isEmpty()) return this
+    val rows = (conflicts + candidates).distinctBy { it.id }.take(20)
+    return copy(candidates = rows, overflowConflicts = conflicts.drop(20),
+        freshContactEvidence = freshContactEvidence?.filterKeys { id -> rows.any { it.id == id && !it.explicitConflict } })
+}
 
 data class ScheduleSourceDiscovery(
     val outcome: ScheduleIdentityOutcome,

@@ -32,6 +32,7 @@ import ru.liturgyguide.service.ScheduleTime
 import ru.liturgyguide.service.schedule.InternetScheduleState
 import ru.liturgyguide.service.schedule.InternetScheduleStatus
 import ru.liturgyguide.service.schedule.SchedulePublication
+import ru.liturgyguide.service.schedule.ScheduleSourceChangeBlock
 import ru.liturgyguide.service.schedule.ScheduleUrl
 import java.time.Duration
 import java.time.Instant
@@ -79,12 +80,16 @@ internal data class ArrivalScheduleOffer(val service: ParishService, val saved: 
 
 internal fun arrivalSchedule(church: Parish, date: LocalDate, now: Instant?, state: InternetScheduleState?): ArrivalSchedule {
     val ownState = state?.takeIf { it.parishId == church.id }
+    // A rejection can arrive before the parish projection drops its old rows.
+    // Neither those times nor their partial-edition link belong on the new day.
+    if (ownState?.publicationRejected == true || ownState?.sourceNeedsVerification == true)
+        return ArrivalSchedule(emptyList(), null, null, false, null)
     val currentSource = ownState?.sourceUrl.orEmpty()
-    val publication = ownState?.takeUnless { it.publicationRejected || it.sourceNeedsVerification }?.publication?.takeIf {
+    val publication = ownState?.publication?.takeIf {
         it.hasCurrentParserRevision && it.parishId == church.id && it.timezone == church.timezone &&
             (currentSource.isBlank() || currentSource == it.sourceUrl)
     }
-    val published = if (ownState?.sourceNeedsVerification == true) emptyList() else PublishedSchedule.forDate(church, date)
+    val published = PublishedSchedule.forDate(church, date)
     val cached = publication?.forDate(date).orEmpty().filter { it.title.isNotBlank() && runCatching { LocalTime.parse(it.time) }.isSuccess }
         .map { ParishService(it.date, it.time, it.title, it.kind) }
     val entries = published.ifEmpty { cached }.distinctBy { "${it.date}|${it.time}|${it.title}" }.sortedBy { it.time }
@@ -116,8 +121,7 @@ internal fun arrivalSchedule(church: Parish, date: LocalDate, now: Instant?, sta
             else -> "Ближайшая служба по расписанию"
         }
     }
-    val next = if (entries.isEmpty() && ownState?.publicationRejected != true && ownState?.sourceNeedsVerification != true)
-        nextScheduleOffer(church, date, now, publication) else null
+    val next = if (entries.isEmpty()) nextScheduleOffer(church, date, now, publication) else null
     val emptyKnownPartial = next?.knownPartial ?: if (church.schedule.isNotEmpty()) church.scheduleKnownPartial else publication?.knownPartial == true
     val emptySourceUrl = (next?.sourceUrl ?: ScheduleUrl.publicSource(if (church.schedule.isNotEmpty()) church.sourceUrl else publication?.sourceUrl.orEmpty())).takeIf { emptyKnownPartial }
     val emptyInferredYear = next?.yearInferred ?: (publication?.yearInferred == true &&
@@ -207,18 +211,20 @@ internal fun scheduleEmptyDescription(state: InternetScheduleState?, hasWebsite:
     state?.sourceNeedsVerification == true -> if (hasWebsite)
         "Пока не удалось подтвердить, что расписание относится к этому храму. Можно проверить на сайте или повторить поиск"
         else "Пока не удалось подтвердить, что расписание относится к этому храму. Можно повторить поиск. Тексты службы уже можно читать"
-    hasUnreviewedScheduleSources(state, church) -> "Проверьте название и адрес храма на найденном сайте"
     knownPartial -> "Не все записи удалось прочитать. Проверьте выбранную дату на сайте храма"
-    state?.candidateSearchUnavailable == true && state.website.isBlank() ->
-        "Не удалось проверить источники расписания. Повторите поиск"
     state?.status == InternetScheduleStatus.UNAVAILABLE -> if (hasWebsite)
         "Не удалось обновить расписание. Попробуйте еще раз или посмотрите его на сайте"
         else "Не удалось обновить расписание. Попробуйте еще раз. Тексты службы уже можно читать"
-    state?.status == InternetScheduleStatus.NO_WEBSITE -> "Пока не нашли источник расписания. Если знаете сайт храма, укажите его"
     state?.status == InternetScheduleStatus.UNSUPPORTED -> if (hasWebsite)
         "Не удалось автоматически прочитать даты и время. Откройте источник по кнопке ниже"
         else "Не удалось прочитать расписание. Можно повторить поиск или перейти к текстам службы"
     state?.publication?.hasCurrentParserRevision == false -> "Обновите расписание, чтобы снова показать даты и время"
+    state?.candidateSearchUnavailable == true && state.website.isBlank() && state.sourceUrl.isBlank() ->
+        "Не удалось проверить источники расписания. Повторите поиск"
+    pendingSitesAreOnlyResult(state, church) -> "Проверьте название и адрес храма на найденном сайте"
+    state?.status == InternetScheduleStatus.NO_WEBSITE -> if (hasWebsite && church != null && scheduleSourceFor(church, state) != null)
+        "На указанном сайте пока не нашли расписание. Можно повторить поиск или проверить сайт самостоятельно."
+        else "Пока не нашли источник расписания. Если знаете сайт храма, укажите его"
     else -> "Пока нет подтвержденных записей на эту дату. Это не означает, что служб не будет"
 }
 
@@ -235,6 +241,7 @@ internal fun canChooseUnverifiedScheduleSource(church: Parish, state: InternetSc
     val own = state?.takeIf { it.parishId == church.id } ?: return false
     val editorWebsite = own.website.ifBlank { church.website }
     return own.sourceNeedsVerification && !own.loading && !own.publicationRejected && !own.sourceHasWithdrawals &&
+        own.sourceChangeBlock == ScheduleSourceChangeBlock.NONE &&
         ScheduleUrl.publicSource(editorWebsite) != null
 }
 
@@ -245,10 +252,10 @@ internal fun scheduleEmptyTitle(state: InternetScheduleState?, hasPublication: B
     state?.publicationRejected == true -> "Время служб нужно уточнить"
     state?.sourceHasWithdrawals == true -> "В расписании есть изменения"
     state?.sourceNeedsVerification == true -> "Нужно уточнить расписание"
-    hasUnreviewedScheduleSources(state, church) -> "Найдены сайты для проверки"
     state?.publication?.hasCurrentParserRevision == false -> "Обновите расписание"
     knownPartial -> "Расписание прочитано не полностью"
     hasPublication -> "Нет записей на эту дату"
+    pendingSitesAreOnlyResult(state, church) -> "Найдены сайты для проверки"
     else -> "Расписание пока не найдено"
 }
 
@@ -265,7 +272,7 @@ internal fun scheduleCheckReceipt(state: InternetScheduleState?, timezone: Strin
         state.sourceNeedsVerification -> "Источник требует проверки"
         state.status == InternetScheduleStatus.READY && state.publication?.hasCurrentParserRevision == false -> "Обновите расписание"
         state.status == InternetScheduleStatus.READY && state.publication != null -> "Расписание получено"
-        hasUnreviewedScheduleSources(state, church) -> "Найдены сайты, ожидается проверка"
+        pendingSitesAreOnlyResult(state, church) -> "Найдены сайты, ожидается проверка"
         else -> when (state.status) {
         InternetScheduleStatus.READY -> if (state.publication != null) "Расписание получено" else "Расписание не получено"
         InternetScheduleStatus.NO_WEBSITE -> "Источник расписания не найден"

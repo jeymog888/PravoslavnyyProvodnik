@@ -21,9 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import ru.liturgyguide.model.Parish
-import ru.liturgyguide.service.ChurchDirectory
 import ru.liturgyguide.service.ChurchLocator
-import ru.liturgyguide.service.NearbyChurch
+import ru.liturgyguide.service.ForegroundLocationResult
+import ru.liturgyguide.service.discovery.GeoPoint
+import ru.liturgyguide.service.discovery.NearbyChurchChoice
+import ru.liturgyguide.service.discovery.nearbyChurchChoices
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -42,28 +44,44 @@ fun LocateChurchCard(churches: List<Parish>, onSelect: (String) -> Unit) {
     val locator = remember(context) { ChurchLocator(context) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var suggested by remember { mutableStateOf<List<NearbyChurch>>(emptyList()) }
+    var suggested by remember(churches) { mutableStateOf<List<NearbyChurchChoice>>(emptyList()) }
     var accuracy by remember { mutableFloatStateOf(0f) }
+    var precise by remember { mutableStateOf(false) }
+    var waitingPermission by remember { mutableStateOf(false) }
     fun locate() {
-        busy = true; message = null; suggested = emptyList()
-        locator.locate { location, error ->
+        busy = true; message = null
+        locator.locateNearby { result ->
             busy = false
-            if (location == null) message = error
-            else {
-                accuracy = location.accuracy
-                suggested = ChurchDirectory.nearby(churches, location.latitude, location.longitude, location.accuracy)
+            if (result is ForegroundLocationResult.Failed) message = result.reason.message
+            else if (result is ForegroundLocationResult.Located) {
+                val location = result.fix
+                accuracy = requireNotNull(location.accuracyMeters)
+                precise = locator.hasFinePermission()
+                val radius = maxOf(3000, kotlin.math.ceil(accuracy / 1000.0).toInt() * 1000)
+                suggested = nearbyChurchChoices(GeoPoint(location.latitude, location.longitude), radius, emptyList(), churches)
                 message = if (suggested.isEmpty()) "Среди добавленных храмов поблизости ничего не найдено. Можно добавить свой храм"
-                    else if (location.accuracy > 500f) "Место определено приблизительно. Проверьте название и адрес храма"
+                    else if (!precise || accuracy > 100f) "Место определено приблизительно. Проверьте название и адрес храма"
                     else "Проверьте название и адрес, затем выберите храм"
             }
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) locate()
-        else message = "Выберите храм по названию или адресу."
+        if (waitingPermission) {
+            waitingPermission = false
+            if (granted) locate() else message = "Выберите храм по названию или адресу."
+        }
+    }
+    val refinePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (waitingPermission) {
+            waitingPermission = false
+            if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) locate()
+            else message = "Точное место не определено. Можно оставить примерное."
+        }
     }
     DisposableEffect(locator, lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { locator.stop(); busy = false } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) {
+            waitingPermission = false; locator.stop(); busy = false
+        } }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); locator.stop() }
     }
@@ -78,23 +96,28 @@ fun LocateChurchCard(churches: List<Parish>, onSelect: (String) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             FilledTonalButton(onClick = {
                 if (locator.hasPermission()) locate()
-                else permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-            }, enabled = !busy, shape = MaterialTheme.shapes.small,
+                else { waitingPermission = true; permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+            }, enabled = !busy && !waitingPermission, shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("saved_nearby_locate")) {
                 Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                 Text(if (busy) "Определяем местоположение" else "Подсказать ближайший храм")
             }
             if (busy) TextButton(onClick = { locator.stop(); busy = false }) { Text("Отмена") }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            if (!busy && !precise && accuracy > 0) TextButton(onClick = {
+                waitingPermission = true
+                refinePermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            }, enabled = !waitingPermission, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .testTag("saved_nearby_refine")) { Text("Уточнить местоположение") }
             suggested.forEach { result ->
-                val church = result.church
+                val church = requireNotNull(result.saved)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 TextButton(onClick = { onSelect(church.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     contentPadding = PaddingValues(vertical = 8.dp)) {
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
                         Text(church.shortName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         val address = churchAddressLabel(church.city, church.address)
-                        val detail = listOf(address, nearbyDistanceLabel(result.distanceMeters, accuracy))
+                        val detail = listOf(address, if (precise) nearbyDistanceLabel(result.distanceMeters, accuracy) else "")
                             .filter(String::isNotBlank).joinToString(" · ")
                         if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -163,5 +163,27 @@ class ScheduleCandidatePresentationTest {
         assertFalse(hasReviewableScheduleSources(church, empty))
         assertTrue(requireNotNull(scheduleCheckReceipt(empty, church.timezone)).startsWith("Источник расписания не найден"))
     }
+
+    @Test fun alternativesRemainReviewableWithoutMaskingAnExistingSourceOrFailure() {
+        val pending = state(row())
+        assertTrue(pendingSitesAreOnlyResult(pending, church))
+        val site = "https://current.example/"
+        val failed = pending.copy(status = InternetScheduleStatus.UNAVAILABLE, website = site, customSource = site)
+        val unreadable = failed.copy(status = InternetScheduleStatus.UNSUPPORTED)
+        for (selected in listOf(failed, unreadable, pending.copy(customSource = site), pending.copy(siteBinding = binding(row("chosen", site))),
+                pending.copy(sourceChangeBlock = ScheduleSourceChangeBlock.CONFLICT),
+                pending.copy(sourceChangeBlock = ScheduleSourceChangeBlock.HISTORY))) {
+            assertTrue(hasReviewableScheduleSources(church, selected))
+            assertFalse(pendingSitesAreOnlyResult(selected, church))
+            assertFalse(scheduleEmptyTitle(selected, false, church).contains("Найдены сайты"))
+            assertFalse(requireNotNull(scheduleCheckReceipt(selected, church.timezone, church)).startsWith("Найдены сайты"))
+        }
+        assertTrue(scheduleEmptyDescription(failed, true, church).startsWith("Не удалось обновить"))
+        assertTrue(scheduleEmptyDescription(unreadable, true, church).startsWith("Не удалось автоматически прочитать"))
+        assertEquals("Расписание прочитано не полностью", scheduleEmptyTitle(pending, true, church, knownPartial = true))
+        assertEquals("Нет записей на эту дату", scheduleEmptyTitle(pending, true, church))
+        assertFalse(canChooseUnverifiedScheduleSource(church, failed.copy(sourceNeedsVerification = true,
+            sourceChangeBlock = ScheduleSourceChangeBlock.CONFLICT)))
+    }
 }
 

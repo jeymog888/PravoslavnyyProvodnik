@@ -99,6 +99,12 @@ class BookMeaningSheetFlowTest {
             compose.onNodeWithTag("book_meaning_sheet").assertIsDisplayed()
             closeWithBack(); settle()
             compose.onNodeWithTag("book_meaning_sheet").assertDoesNotExist()
+            // The Compose clock does not drive WindowManager. Wait for the real dialog
+            // handoff, without sending a second key or requesting focus from this test.
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasTestTag("book_mode_meaning") and isFocused())
+                    .fetchSemanticsNodes().size == 1
+            }
             compose.onNodeWithTag("book_mode_meaning").assertIsFocused()
             assertAnchor(before)
             assertTrue(abs((paragraphTop() - top).value) <= 2f)

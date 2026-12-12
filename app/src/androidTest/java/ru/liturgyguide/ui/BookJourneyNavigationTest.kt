@@ -160,6 +160,27 @@ class BookJourneyNavigationTest {
         assertTrue(books.networkRequests.isEmpty())
     }
 
+    @Test fun aCalendarBookReturnsToItsParishByBothBackActionsAfterStateRestoration() {
+        books.publish(fixture(vespers))
+        val restoration = launch()
+        compose.onNodeWithTag("nav_church").performClick()
+        repeat(2) { pass ->
+            compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag("schedule_calendar"))
+            compose.onNodeWithTag("schedule_calendar").performClick()
+            val entry = "calendar_schedule_agenda_2026-11-12_17:00_7:service_${serviceTitle.length}:$serviceTitle"
+            compose.onNodeWithTag("calendar_content").performScrollToNode(hasTestTag(entry))
+            compose.onNodeWithTag(entry).performScrollTo().performClick()
+            waitForBook(vespers)
+            if (pass == 0) {
+                restoration.emulateSavedInstanceStateRestore()
+                waitForBook(vespers)
+                compose.onNodeWithTag("book_back").performClick()
+            } else compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithTag("church_content").assertIsDisplayed()
+            compose.onNodeWithTag("parish_calendar").assertDoesNotExist()
+        }
+    }
+
     @Test fun churchEntryAndEndActionUseTheSamePublishedOccurrenceWithoutAnAutomaticSwitch() {
         books.publish(fixture(vespers)); books.publish(fixture(matins))
         launch()

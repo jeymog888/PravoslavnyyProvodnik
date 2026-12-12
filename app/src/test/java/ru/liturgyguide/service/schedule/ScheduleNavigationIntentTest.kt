@@ -334,6 +334,46 @@ class ScheduleNavigationIntentTest {
         assertEquals(baseline(labeled), discovered(labeled))
     }
 
+    @Test fun labelledParishPosterUsesOneSameFileVariantWithinPixelBudgetIncludingLazySets() = runBlocking {
+        val preview = "/uploads/month-724x1024.png"
+        val large = root + "uploads/month-1448x2048.png"
+        for (attr in listOf("srcset", "data-srcset")) {
+            val script = Script()
+            val image = "<img alt='Расписание богослужений' src='$preview' width='724' height='1024' " +
+                "$attr='$preview 724w, $large 1448w, /uploads/month.png 1810w'>"
+            script.rootBody = page("<h1>Расписание</h1>$image$image")
+            val transport = ScheduleTransport { url ->
+                if (url == large) {
+                    script.calls += url
+                    ScheduleResponse(url, byteArrayOf(1, 2, 3), "image/png")
+                } else script.transport.fetch(url)
+            }
+            val repo = InternetScheduleRepository(transport, Cache(), script.extractor, siteResolver = ScheduleSiteResolver { null })
+            val result = repo.refreshForVisit(parish(), now)
+            assertEquals(listOf(root, large), script.calls)
+            assertEquals(listOf(large), script.extracted)
+            assertEquals(large, result.publication?.sourceUrl)
+            assertEquals(root, result.publication?.linkedFrom)
+            assertEquals(result, repo.cached(parish()))
+        }
+    }
+
+    @Test fun labelledPosterRejectsUnrelatedFilesConflictingSetsAndGuessedOriginals() {
+        val preview = "/uploads/month-724x1024.png"
+        fun poster(other: String, extra: String = "", alt: String = "Расписание богослужений") =
+            response(root, page("<h1>Расписание</h1><img alt='$alt' src='$preview' width='724' height='1024' " +
+                "srcset='$preview 724w, $other 1448w' $extra>"))
+        val large = "/uploads/month.png"
+        val broken = listOf("/other/month.png", "/uploads/other.png", "https://foreign.example/uploads/month.png",
+            "/uploads/month.pdf", "/uploads/month.png?other=1", "/uploads/month-1448x/a-x1.png", "/uploads/month-900x1024.png")
+        val cases = broken.map { poster(it) } + listOf(
+            poster(large, "data-srcset='$preview 724w, /uploads/other.png 1448w'"),
+            poster(large, alt = "Объявление"),
+            poster(large, alt = "Расписание богослужений в другом храме"))
+        for (example in cases) assertEquals(listOf(root + preview.drop(1)), baseline(example).map { it.url })
+        assertEquals(listOf(root + large.drop(1)), baseline(poster(large)).map { it.url })
+    }
+
     @Test fun ambiguousVariantsAndExistingImageProvenanceKeepThePublishedBaseWithoutExtraRequests() {
         val valid = "/small.png 724w, /large.png 1448w"
         val bad = listOf("/small.png 1x, /large.png 2x", "/small.png 700w, /large.png 1448w",

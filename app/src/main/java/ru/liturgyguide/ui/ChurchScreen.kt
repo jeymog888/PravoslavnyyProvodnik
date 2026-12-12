@@ -155,10 +155,10 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                     modifier = Modifier.testTag("church_selection_error"))
             }
             item {
-                OutlinedTextField(query, { onSearchQueryChange(it.take(120)) }, singleLine = true,
+                OutlinedTextField(query, { locate = false; onSearchQueryChange(it.take(120)) }, singleLine = true,
                     label = { Text("Название храма или монастыря") },
-                    supportingText = { Text("Сохраненные совпадения появятся ниже") },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onSearchQueryChange("") }) { Icon(Icons.Default.Close, "Очистить поиск храмов") } },
+                    supportingText = { Text(if (locate) "Введите название, чтобы перейти к поиску" else "Поиск среди сохранённых храмов") },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { locate = false; onSearchQueryChange("") }) { Icon(Icons.Default.Close, "Очистить поиск храмов") } },
                     modifier = Modifier.fillMaxWidth().testTag("church_search"))
             }
             if (onDiscover != null) item {
@@ -178,11 +178,11 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
             }
             item {
                 TextButton(onClick = { locate = !locate }, modifier = Modifier.testTag("church_locate")) {
-                    Icon(Icons.Default.MyLocation, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Сохраненные храмы рядом")
+                    Icon(Icons.Default.MyLocation, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(if (locate) "Показать весь список" else "Сохранённые храмы рядом")
                 }
                 if (locate) LocateChurchCard(churches) { id -> selectChurch(id) }
             }
-            if (matches.isEmpty()) item {
+            if (!locate && matches.isEmpty()) item {
                 Text("Среди добавленных храмов ничего не найдено", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("church_search_empty"))
                 Text(when {
                     onDiscover != null -> "Нажмите \"Найти в сети\" или добавьте храм вручную"
@@ -190,7 +190,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                     else -> "Попробуйте другое название"
                 }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            itemsIndexed(matches, key = { _, item -> item.id }) { index, option ->
+            if (!locate) itemsIndexed(matches, key = { _, item -> item.id }) { index, option ->
                 if (index == 0 || (matches[index - 1].id in favorites) != (option.id in favorites)) {
                     Text(if (option.id in favorites) "Избранные" else "Добавленные храмы", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                 }
@@ -245,6 +245,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     val currentSourceSearchViewKey by rememberUpdatedState(sourceSearchViewKey)
     // A review can free this view's fixed strip; a new view must render its own strip again.
     var reviewedSourceStrip by remember(sourceReviewOwner, sourceSearchViewKey) { mutableStateOf(false) }
+    // Retain a deliberate inspection, never a list of suggestions for another building.
+    var expandedSourcesOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var handledSourceReview by rememberSaveable(sourceReviewOwner) { mutableIntStateOf(0) }
     val guided = onReadChoice != null && now != null
     val readingFirst = rememberReadingBeforeSchedule(listState, church?.id, date, arrival?.featured != null,
@@ -261,6 +263,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
         ownState.website.isBlank() && ownState.sourceUrl.isBlank() && ownState.customSource.isBlank() && ownState.siteEvidenceUrl.isBlank() &&
         !ownState.loading && !ownState.publicationRejected && !ownState.sourceHasWithdrawals && !ownState.sourceNeedsVerification &&
         ownState.sourceChangeBlock == ScheduleSourceChangeBlock.NONE
+    val offerSourceReview = guided && sourceGroups.isNotEmpty()
+    val showSourceDetails = !offerSourceReview || expandedSourcesOwner == sourceReviewOwner
     val currentCompactPending by rememberUpdatedState(compactPending)
     // Header (optional), identity, day chips, then the optional retained reading cards.
     val priorEvents = LocalPublishedHistory.current
@@ -381,6 +385,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
         val reviewView = sourceSearchViewKey
         val reviewOwner = sourceReviewOwner
         val collapseAfterReview = compactPending && sourceSearchActive != null
+        expandedSourcesOwner = reviewOwner
         picker = false; adding = false; locate = false
         withFrameNanos { }
         if (currentSourceSearchViewKey !== reviewView || currentSourceReviewOwner != reviewOwner) return@LaunchedEffect
@@ -406,6 +411,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                         val reviewView = sourceSearchViewKey
                         val reviewOwner = sourceReviewOwner
                         val collapseAfterReview = compactPending
+                        expandedSourcesOwner = reviewOwner
                         reviewScope.launch {
                             withFrameNanos { }
                             if (currentSourceSearchViewKey !== reviewView || currentSourceReviewOwner != reviewOwner) return@launch
@@ -507,7 +513,11 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                     if (read == null && primaryReading) Button(onClick = choose, shape = MaterialTheme.shapes.small,
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("church_other_services")) { Text("Выбрать другой текст") }
                                     else OutlinedButton(onClick = choose,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("church_other_services")) { Text("Выбрать другой текст") }
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("church_other_services")) {
+                                        Text(if (guided && featured == null && !hasPersonalReading &&
+                                            previousPrompt == null && guidance?.prompt(date) == null &&
+                                            guidance?.regular.isNullOrEmpty()) "Все тексты служб" else "Выбрать другой текст")
+                                    }
                                 }
                             }
                         }
@@ -517,7 +527,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                     ChurchVisitCard(church, ::changeChurch, ::openVisit)
                 }
                 item(key = "church_days") {
-                    ServiceDays(currentDate, date, "schedule", onSourceSearchInteraction, ::selectDay)
+                    ServiceDays(currentDate, date, "schedule", onSourceSearchInteraction,
+                        church = church, state = ownState, now = now, onOpenService = onOpenService, choose = ::selectDay)
                 }
                 // Once reached, this group stays in place even if a publication arrives.
                 // The published service still receives the primary action.
@@ -526,7 +537,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                     readingItem()
                 }
                 item(key = "church_schedule") {
-                    if (compactPending) Column(Modifier.fillMaxWidth().testTag("church_schedule_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (compactPending && showSourceDetails) Column(Modifier.fillMaxWidth().testTag("church_schedule_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(date.format(DateTimeFormatter.ofPattern("d MMMM uuuu, EEEE", Locale.forLanguageTag("ru"))),
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("schedule_date"))
                         Text("Расписание пока не получено", style = MaterialTheme.typography.bodySmall,
@@ -544,7 +555,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.testTag("schedule_date"))
                             }
-                            if (guided && !sourceSectionVisible && onRefreshSchedule != null) {
+                            if (guided && (!sourceSectionVisible || !showSourceDetails) && onRefreshSchedule != null) {
                                 // The refresh and clarification controls have different destinations.
                                 // Keep the entire date readable when the text scale needs the width.
                                 if (disputedDay && LocalDensity.current.fontScale < 1.3f) TextButton(
@@ -637,7 +648,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.testTag("church_empty_inferred_year"))
                                     val description = churchScheduleNote(church, ownState, source != null, schedule.knownPartial,
-                                        canClarify = guided && !sourceSectionVisible, canImport = posterImport != null)
+                                        canClarify = guided && (!sourceSectionVisible || !showSourceDetails), canImport = posterImport != null)
                                     if (schedule.knownPartial) PartialScheduleNotice(schedule.sourceUrl, onOpenUrl, "church_empty",
                                         description ?: "Не все записи удалось прочитать. Проверьте выбранную дату на сайте храма")
                                     else if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium,
@@ -646,9 +657,9 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                             }
                             schedule.next?.let { offer -> UpcomingScheduleOffer(offer, "church", onOpenService, onOpenUrl,
                                 partialDescription = scheduleEmptyDescription(ownState, source != null, church, offer.knownPartial)) }
-                            if (guided && !sourceSectionVisible) Button(onClick = ::checkTime, shape = MaterialTheme.shapes.small,
+                            if (guided && (!sourceSectionVisible || !showSourceDetails)) Button(onClick = ::checkTime, shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("church_clarify")) {
-                                Text(if (disputedDay) "Где узнать время" else "Уточнить время")
+                                Text(if (disputedDay || compactPending) "Где узнать время" else "Уточнить время")
                             }
                             if (onHere != null) ChurchObservationAction("church_recognize_now", onHere)
                             if (!sourceSectionVisible) ChurchScheduleSourceActions(church, ownState,
@@ -671,8 +682,17 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                     }
                 }
                 if (sourceSectionVisible && ownState != null) item(key = "church_schedule_sources") {
-                    val sourceContent: @Composable ColumnScope.() -> Unit = {
+                    val sourceContent: @Composable ColumnScope.() -> Unit = content@{
                         val ownerIdentity = ScheduleEntityIdentity.fingerprint(requireNotNull(sourceChurch))
+                        if (!showSourceDetails) {
+                            ScheduleSourceSummary(sourceGroups, ownState) {
+                                if (currentSourceReviewOwner == ownerIdentity) {
+                                    val review = onReviewSourceSearch
+                                    if (review != null) review() else expandedSourcesOwner = ownerIdentity
+                                }
+                            }
+                            return@content
+                        }
                         ScheduleCandidateChoices(requireNotNull(sourceChurch), ownState,
                             onConfirm = { id -> if (currentSourceReviewOwner == ownerIdentity) onConfirmScheduleCandidate?.invoke(id) },
                             onDismiss = onDismissScheduleCandidate?.let { dismiss ->
@@ -689,11 +709,20 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                             Text("Искать другие сайты")
                         }
                         if (compactPending) ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("church_schedule_checked"), church)
+                        if (offerSourceReview) TextButton(onClick = {
+                            if (currentSourceReviewOwner == ownerIdentity) {
+                                expandedSourcesOwner = null
+                                listState.requestScrollToItem(scheduleItemIndex)
+                            }
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hide_schedule_sources")) {
+                            Icon(Icons.Default.ExpandLess, null)
+                            Text("Скрыть сайты")
+                        }
                         if (guided && featured == null) OutlinedButton(onClick = ::checkTime,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("church_clarify")) { Text("Уточнить время") }
                         else if (!guided) posterImport?.invoke()
                     }
-                    if (compactPending) Column(Modifier.fillMaxWidth().testTag("church_sources_card"),
+                    if (compactPending && showSourceDetails) Column(Modifier.fillMaxWidth().testTag("church_sources_card"),
                         verticalArrangement = Arrangement.spacedBy(16.dp), content = sourceContent)
                     else ArrivalCard(Modifier.testTag("church_sources_card"), content = sourceContent)
                 }
@@ -712,7 +741,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                 onSetScheduleSource != null && (featured != null || scheduleSourceFor(church, ownState) != null) &&
                                     (featured != null || !canChooseUnverifiedScheduleSource(church, ownState))
                             },
-                            showRefresh = featured != null && (!guided || sourceSectionVisible), showWebsite = featured != null,
+                            showRefresh = featured != null && (!guided || sourceSectionVisible && showSourceDetails), showWebsite = featured != null,
                             hasRegularGuide = !guidance?.regular.isNullOrEmpty())
                         ArrivalAction("О храме", Icons.Default.Place, ::openVisit,
                             Modifier.testTag("church_contacts"), subtitle = "Адрес и контакты")
@@ -875,7 +904,7 @@ private fun InternetScheduleControls(state: InternetScheduleState, church: Paris
             hasRegularGuide -> "На эту дату известен только обычный порядок прихода"
             state.status == InternetScheduleStatus.READY && state.publication?.hasCurrentParserRevision == false -> "Обновите расписание"
             state.status == InternetScheduleStatus.READY && state.publication != null -> "Расписание загружено с сайта"
-            hasUnreviewedScheduleSources(state, church) -> "Найдены сайты, ожидается проверка"
+            pendingSitesAreOnlyResult(state, church) -> "Найдены сайты, ожидается проверка"
             state.status == InternetScheduleStatus.READY -> "Расписание не получено"
             state.status == InternetScheduleStatus.NO_WEBSITE -> "У этого храма пока не указан сайт"
             state.status == InternetScheduleStatus.UNSUPPORTED -> "Не удалось прочитать даты и время на сайте"

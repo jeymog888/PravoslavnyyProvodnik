@@ -164,6 +164,7 @@ class ExplicitScheduleRefreshFlowTest(private val dark: Boolean, private val chu
         baseline = case.refreshes.size
         compose.runOnIdle { heldRefresh(); heldSearch() }; settle()
         assertEquals(baseline, case.refreshes.size); assertEquals(1, case.searches.get())
+        compose.openSourceReviewIfFolded()
         val freshSearch = clickAction(reveal("church_content", "find_other_schedule_sources"))
         val freshRefresh = clickAction(compose.onNodeWithTag("refresh_schedule"))
         val release = CompletableDeferred<Unit>(); case.holdNextRefresh = release
@@ -235,6 +236,7 @@ class ExplicitScheduleRefreshFlowTest(private val dark: Boolean, private val chu
     private fun openOtherSourceSearch() {
         openEntry()
         if (!churchPage) reveal("main_content", "today_review_schedule_sources").performClick()
+        compose.openSourceReviewIfFolded()
         reveal("church_content", "find_other_schedule_sources").assertIsDisplayed()
     }
     private fun clickAction(node: SemanticsNodeInteraction) = requireNotNull(node.fetchSemanticsNode().config[SemanticsActions.OnClick].action)

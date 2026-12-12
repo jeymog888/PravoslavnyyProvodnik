@@ -23,6 +23,12 @@ import java.util.concurrent.atomic.AtomicReference
 
 enum class InternetScheduleStatus { IDLE, READY, NO_WEBSITE, UNSUPPORTED, UNAVAILABLE }
 enum class ScheduleSourceChangeBlock { NONE, HISTORY, CONFLICT }
+
+private fun List<InternetService>.coversTodayOrLater(date: LocalDate): Boolean {
+    val start = date.toString()
+    return any { it.date >= start }
+}
+
 data class SchedulePublication(
     val parishId: String, val timezone: String, val website: String, val sourceUrl: String,
     val fetchedAt: String, val events: List<InternetService>,
@@ -84,6 +90,8 @@ interface InternetSchedules {
     val progress: StateFlow<ScheduleImportProgress>? get() = null
     fun cached(parish: Parish): InternetScheduleState
     suspend fun refresh(parish: Parish, now: Instant, force: Boolean = false, sourceOverride: String? = null): InternetScheduleState
+    /** Explicit parish selection. Passive refresh and metadata continuations keep their own contracts. */
+    suspend fun refreshForVisit(parish: Parish, now: Instant): InternetScheduleState = refresh(parish, now)
     /** A manual action only. Compatibility defaults do not opt into an automatic continuation. */
     suspend fun searchOtherSources(parish: Parish, now: Instant): InternetScheduleState = refresh(parish, now, force = true)
     /** Unsupported implementations perform no automatic network/import action. */
@@ -138,7 +146,14 @@ class InternetScheduleRepository(
         return next
     }
 
-    private suspend fun cancelSourceContinuation() {
+    // The owner protects against a new action before it writes anything. The raw
+    // snapshot also protects against writes from another repository sharing the store.
+    // Both are checked under coordinationLock, never held over a network operation.
+    private class Visit { var expectedRaw: String? = null }
+    private var activeVisit: Visit? = null
+
+    private suspend fun cancelSourceContinuation(nextVisit: Visit? = null) {
+        synchronized(cache.coordinationLock) { activeVisit = nextVisit }
         val old = activeContinuation.getAndSet(null)
         pendingContinuation.compareAndSet(old, null)
         old?.revokeAndJoin()
@@ -147,6 +162,16 @@ class InternetScheduleRepository(
     override suspend fun refresh(parish: Parish, now: Instant, force: Boolean, sourceOverride: String?): InternetScheduleState {
         cancelSourceContinuation()
         return refreshInternal(parish, now, force, sourceOverride)
+    }
+
+    override suspend fun refreshForVisit(parish: Parish, now: Instant): InternetScheduleState {
+        val visit = Visit()
+        return try {
+            cancelSourceContinuation(visit)
+            refreshInternal(parish, now, force = false, sourceOverride = null, visit = visit)
+        } finally {
+            synchronized(cache.coordinationLock) { if (activeVisit === visit) activeVisit = null }
+        }
     }
 
     override fun takeSourceContinuation(parish: Parish, now: Instant, delivered: InternetScheduleState,
@@ -207,10 +232,7 @@ class InternetScheduleRepository(
         val current = AtomicReference(initial)
         val ownedProgress = if (automatic == null) claimProgress() else null
         fun merged(base: InternetScheduleState, found: ScheduleCandidateDiscovery) =
-            mergeCandidateEvidence(parish, base.sourceCandidates, found.candidates.sortedBy {
-                // A duplicate positive DTO must not hide a completed explicit negative.
-                if (it.outcome == ScheduleIdentityOutcome.CONFLICT && !it.verificationUnavailable) 0 else 1
-            })
+            mergeCandidateEvidence(parish, base.sourceCandidates, found.evidenceRows())
         fun metadata(base: InternetScheduleState, found: ScheduleCandidateDiscovery) = base.copy(
             sourceCandidates = merged(base, found),
             candidateSearchIdentity = ScheduleEntityIdentity.fingerprint(parish),
@@ -230,8 +252,7 @@ class InternetScheduleRepository(
                     hasActionableOwnSearchCandidate(parish, base, fresh, merged(base, fresh), excludedUrls)
                 },
                 onProviderCompleted = { batch ->
-                    val negatives = batch.candidates.filter { row -> row.validFor(parish) &&
-                        row.outcome == ScheduleIdentityOutcome.CONFLICT && !row.verificationUnavailable }
+                    val negatives = batch.evidenceRows().filter { it.explicitConflict && it.validFor(parish) }
                     if (negatives.isNotEmpty()) {
                         // AUTHORITY_CONFLICT is the sole non-metadata outcome. Both
                         // completed providers use this exact accepted-ID/source gate.
@@ -291,6 +312,7 @@ class InternetScheduleRepository(
         activeContinuation.get()?.revoke()
         pendingContinuation.set(null)
         return synchronized(cache.coordinationLock) {
+        activeVisit = null
         val previous = cached(parish)
         if (previous.sourceCandidates.none { it.id == candidateId && it.validFor(parish) }) return@synchronized previous
         val next = previous.copy(dismissedCandidateIds = (previous.dismissedCandidateIds + candidateId).distinct().takeLast(40))
@@ -321,16 +343,16 @@ class InternetScheduleRepository(
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { ScheduleCandidateDiscovery(unavailable = true) }
         currentCoroutineContext().ensureActive()
-        val fresh = mergeCandidateEvidence(parish, previous.sourceCandidates, discovery.candidates)
+        val observed = discovery.evidenceRows()
+        val fresh = mergeCandidateEvidence(parish, previous.sourceCandidates, observed)
         val checked = fresh.singleOrNull { it.id == candidate.id }
         val raw = discovery.candidates.singleOrNull { it.id == candidate.id }
         val freshContact = raw?.let { row -> discovery.freshContactEvidence?.get(row.id)?.takeIf { it.matchesFresh(parish, row) } }
         val missingContact = candidate.provider == OwnContactCandidateProvider.PROVIDER && freshContact == null
-        val requestedConflict = discovery.candidates.any { it.validFor(parish) && it.provider == candidate.provider &&
-            it.outcome == ScheduleIdentityOutcome.CONFLICT && !it.verificationUnavailable && sameCandidateSource(it.sourceUrl, candidate.sourceUrl) }
-        if (raw?.canConfirm(parish) != true || checked?.canConfirm(parish) != true || missingContact) {
+        val requestedConflict = observed.any { it.explicitConflict && it.validFor(parish) && candidateCoversSource(it, candidate.sourceUrl) }
+        if (raw?.canConfirm(parish) != true || checked?.canConfirm(parish) != true || missingContact || requestedConflict) {
             val conflict = candidateConflictsWithAcceptedSource(checked, previous.siteBinding, previous.publication) ||
-                discovery.candidates.any { it.validFor(parish) && candidateConflictsWithAcceptedSource(it, previous.siteBinding, previous.publication) }
+                observed.any { it.validFor(parish) && candidateConflictsWithAcceptedSource(it, previous.siteBinding, previous.publication) }
             val next = previous.copy(status = InternetScheduleStatus.UNAVAILABLE, checkedAt = now.toString(),
                 publication = previous.publication.takeUnless { conflict }, regularSchedule = previous.regularSchedule.takeUnless { conflict },
                 sourceNeedsVerification = previous.sourceNeedsVerification || conflict,
@@ -349,10 +371,34 @@ class InternetScheduleRepository(
 
     private suspend fun refreshInternal(parish: Parish, now: Instant, force: Boolean, sourceOverride: String?,
         confirmedCandidate: ScheduleSourceCandidate? = null,
-        confirmedDiscovery: ScheduleCandidateDiscovery? = null): InternetScheduleState = withContext(Dispatchers.IO) {
-        val ownedProgress = claimProgress()
+        confirmedDiscovery: ScheduleCandidateDiscovery? = null, visit: Visit? = null): InternetScheduleState = withContext(Dispatchers.IO) {
         val refreshContext = currentCoroutineContext()
-        val previous = cached(parish)
+        val ownedProgress = if (visit == null) claimProgress() else synchronized(cache.coordinationLock) {
+            if (visit !== activeVisit) return@withContext cached(parish)
+            visit.expectedRaw = runCatching { cache.read(parish.id) }.getOrElse {
+                return@withContext cached(parish).copy(status = InternetScheduleStatus.UNAVAILABLE)
+            }
+            claimProgress()
+        }
+        val previous = if (visit == null) cached(parish) else
+            ScheduleCacheCodec.decode(visit.expectedRaw, parish) ?: initialScheduleState(parish)
+        fun currentVisit(): Boolean = visit == null || synchronized(cache.coordinationLock) {
+            visit === activeVisit && runCatching { cache.read(parish.id) == visit.expectedRaw }.getOrDefault(false)
+        }
+        fun save(state: InternetScheduleState, safety: Boolean = false): InternetScheduleState {
+            val encoded = ScheduleCacheCodec.encode(state)
+            return synchronized(cache.coordinationLock) {
+                if (!currentVisit()) return@synchronized cached(parish)
+                // A completed withdrawal survives cancellation and advances only
+                // this visit's own snapshot before another fetch can suspend.
+                if (safety) cache.writeSafety(parish.id, encoded) else {
+                    refreshContext.ensureActive()
+                    runCatching { cache.write(parish.id, encoded) }
+                }
+                visit?.expectedRaw = encoded
+                state
+            }
+        }
         if (confirmedCandidate != null && confirmedCandidate.id in previous.dismissedCandidateIds) return@withContext previous
         // The URL editor and a suggested source are the same change of authority. A
         // manual URL cannot wipe a cancellation that the candidate route must preserve.
@@ -372,12 +418,21 @@ class InternetScheduleRepository(
             }
             return@withContext refreshInternal(parish, now, force = true, sourceOverride = null)
         }
-        val age = runCatching { Duration.between(Instant.parse(previous.checkedAt), now) }.getOrNull()
+        val zone = runCatching { ZoneId.of(parish.timezone) }.getOrNull()
+            ?: return@withContext previous.copy(status = InternetScheduleStatus.UNAVAILABLE)
+        val date = now.atZone(zone).toLocalDate()
+        val checked = runCatching { Instant.parse(previous.checkedAt) }.getOrNull()
+        val age = checked?.let { Duration.between(it, now) }
         val retryAfter = if (previous.status == InternetScheduleStatus.READY) Duration.ofHours(6) else Duration.ofMinutes(5)
         val needsParserRefresh = previous.status == InternetScheduleStatus.READY && previous.publication?.hasCurrentParserRevision == false
-        if (!force && !needsParserRefresh && sourceOverride == null && confirmedCandidate == null && age != null && !age.isNegative && age < retryAfter) return@withContext previous
-        val date = runCatching { now.atZone(ZoneId.of(parish.timezone)).toLocalDate() }.getOrNull()
-            ?: return@withContext previous.copy(status = InternetScheduleStatus.UNAVAILABLE)
+        // A fast proposal is not a completed visit. At local midnight give a
+        // yesterday-only READY edition one retry without polling on every resume.
+        val hasUpcoming = previous.publication?.events?.coversTodayOrLater(date) == true
+        val rolledOver = previous.status == InternetScheduleStatus.READY && !hasUpcoming &&
+            checked != null && checked.atZone(zone).toLocalDate() < date
+        val needsVisit = visit != null && (!hasUpcoming || previous.publication?.isFresh(now) != true)
+        if (!force && !needsParserRefresh && !rolledOver && !needsVisit && sourceOverride == null && confirmedCandidate == null &&
+            age != null && !age.isNegative && age < retryAfter) return@withContext previous
         if (sourceOverride != null && ScheduleUrl.publicSource(sourceOverride) == null) return@withContext previous.copy(status = InternetScheduleStatus.UNAVAILABLE)
         val resolverSession = siteResolver.forRefresh()
         val configured = ScheduleUrl.publicSource(parish.website).orEmpty()
@@ -394,17 +449,22 @@ class InternetScheduleRepository(
                 siteBinding = previous.siteBinding.takeUnless { againstAccepted },
                 sourceNeedsVerification = previous.sourceNeedsVerification || againstAccepted || previous.publication == null,
                 sourceChangeBlock = ScheduleSourceChangeBlock.CONFLICT)
-            runCatching { cache.write(parish.id, ScheduleCacheCodec.encode(blocked)) }
-            return@withContext blocked
+            return@withContext save(blocked)
         }
         val changedSource = confirmedCandidate != null || sourceOverride != null && custom != previous.customSource
         var sourceCandidates = previous.sourceCandidates
+        // Keep all valid negatives for this attempt, even if a later batch has
+        // the same ID or the persistent list is already full.
+        val observedConflicts = linkedMapOf<String, ScheduleSourceCandidate>()
+        var sessionCandidates = sourceCandidates
         var candidateUnavailable = previous.candidateSearchUnavailable
         var candidateObservedIds = previous.candidateObservedIds
         var candidateIncomplete = previous.candidateSearchIncomplete
         fun recordCandidates(found: ScheduleCandidateDiscovery) {
-            val checked = mergeCandidateEvidence(parish, sourceCandidates, found.candidates)
-            if (checked.isNotEmpty() || !found.unavailable) sourceCandidates = checked
+            val rows = found.evidenceRows()
+            sessionCandidates = combinedCandidateEvidence(parish, sessionCandidates, rows + observedConflicts.values)
+            for (row in rows) if (row.explicitConflict && row.validFor(parish)) observedConflicts[row.id] = row
+            sourceCandidates = sessionCandidates.take(20)
             candidateUnavailable = found.unavailable
             if (found.observedIds.isNotEmpty()) candidateObservedIds = found.observedIds.take(200)
             candidateIncomplete = found.incomplete
@@ -447,7 +507,8 @@ class InternetScheduleRepository(
                 confirmedCandidate.name, ScheduleBindingMethod.USER_CONFIRMED,
                 ScheduleEntityIdentity.scope(parish.name)).copy(candidateConfirmation = confirmation)
             require(requireNotNull(binding).validFor(parish, confirmedCandidate.sourceUrl, confirmedCandidate.evidenceUrl))
-            sourceCandidates = mergeCandidateEvidence(parish, sourceCandidates, listOf(confirmedCandidate))
+            sessionCandidates = combinedCandidateEvidence(parish, sessionCandidates, listOf(confirmedCandidate))
+            sourceCandidates = sessionCandidates.take(20)
             needsVerification = false
         }
         var prefetchedSchedule: ScheduleResponse? = null
@@ -470,8 +531,27 @@ class InternetScheduleRepository(
         val withdrawnStarts = mutableSetOf<String>()
         var withdrawAll = false
         fun phase(value: ScheduleImportPhase) { this@InternetScheduleRepository.phase(ownedProgress, parish.id, value) }
-        fun knownConflict(url: String) = sourceCandidates.any { it.validFor(parish) &&
-            it.outcome == ScheduleIdentityOutcome.CONFLICT && !it.verificationUnavailable && candidateCoversSource(it, url) }
+        fun knownConflict(url: String) = sessionCandidates.any { it.explicitConflict && candidateCoversSource(it, url) }
+        fun blockedDiscovery(site: ScheduleSite): Boolean {
+            val veto = sessionCandidates.firstOrNull {
+                it.outcome == ScheduleIdentityOutcome.CONFLICT && candidateCoversSource(it, site.url)
+            }
+            if (veto != null) {
+                // Prefer retaining the reason this very endpoint was rejected,
+                // even if twenty unrelated conflicts filled the display list.
+                if (veto.explicitConflict && sourceCandidates.none { it.id == veto.id })
+                    sourceCandidates = listOf(veto) + sourceCandidates.take(19)
+                return true
+            }
+            // A visit may use an independent proof, never manufacture a user's
+            // consent or quietly reinstate a suggestion they dismissed.
+            return visit != null && (site.binding?.method == ScheduleBindingMethod.USER_CONFIRMED ||
+                previous.sourceNeedsVerification && previous.website.isNotBlank() &&
+                    !sameCandidateSource(previous.website, site.url) ||
+                (previous.sourceCandidates + sessionCandidates).any {
+                    it.id in previous.dismissedCandidateIds && candidateCoversSource(it, site.url)
+                })
+        }
         fun recordSafety(checkedWebsite: String, checkedSource: String, safety: ScheduleParseResult,
             checkedEvidence: String, checkedBinding: ScheduleSiteBinding?) {
             // A failed trial of B is not evidence against the already accepted A.
@@ -493,13 +573,13 @@ class InternetScheduleRepository(
             website = checkedWebsite; source = checkedSource; evidence = checkedEvidence; binding = checkedBinding
             if (knownConflict(checkedSource)) { needsVerification = true; binding = null }
             // Persist before another suspension, using the old fetchedAt for retained rows.
-            cache.writeSafety(parish.id, ScheduleCacheCodec.encode(previous.copy(
+            save(previous.copy(
                 status = InternetScheduleStatus.UNAVAILABLE, website = website, sourceUrl = source,
                 checkedAt = now.toString(), publication = safetyRetained, regularSchedule = null, configuredWebsite = configured,
                 customSource = custom, siteEvidenceUrl = evidence, siteBinding = binding,
                 publicationRejected = safetyRetained == null, sourceHasWithdrawals = sourceHasWithdrawals,
                 sourceNeedsVerification = needsVerification, sourceCandidates = sourceCandidates,
-                candidateSearchIdentity = ScheduleEntityIdentity.fingerprint(parish))))
+                candidateSearchIdentity = ScheduleEntityIdentity.fingerprint(parish)), safety = true)
         }
         fun recheckRegularAt(url: String, replacement: RegularScheduleSnapshot?) {
             val old = regular?.takeIf { it.sourceUrl == url } ?: return
@@ -510,17 +590,21 @@ class InternetScheduleRepository(
             synchronized(cache.coordinationLock) {
                 val current = ScheduleCacheCodec.decode(cache.read(parish.id), parish)
                 if (current?.regularSchedule == old)
-                    cache.writeSafety(parish.id, ScheduleCacheCodec.encode(current.copy(regularSchedule = null)))
+                    save(current.copy(regularSchedule = null), safety = true)
             }
         }
         fun accept(attempt: SourceAttempt, siteEvidence: String, siteBinding: ScheduleSiteBinding?) {
             website = attempt.website; source = attempt.sourceUrl; evidence = siteEvidence; binding = siteBinding
-            publication = attempt.publication; status = attempt.status
+            // An archived row cannot reconcile the previous source's withdrawal
+            // history, or unlock switching to a second source on the next visit.
+            val archiveAfterWithdrawal = sourceHasWithdrawals && attempt.publication?.events?.coversTodayOrLater(date) == false
+            publication = attempt.publication.takeUnless { archiveAfterWithdrawal }
+            status = if (archiveAfterWithdrawal) InternetScheduleStatus.UNSUPPORTED else attempt.status
             regular = if (attempt.rejected || attempt.hasWithdrawal || attempt.regularConflict) null else
                 attempt.regular ?: regular?.takeIf { old -> sameCandidateSource(old.website, attempt.website) &&
                     old.sourceUrl !in attempt.receivedUrls }
             rejectedPublication = attempt.rejected || attempt.hasWithdrawal
-            if (attempt.hasWithdrawal || attempt.publication != null) sourceHasWithdrawals = attempt.hasWithdrawal
+            if (attempt.hasWithdrawal || publication != null) sourceHasWithdrawals = attempt.hasWithdrawal
         }
         try {
             val completed = withTimeoutOrNull(180_000) {
@@ -533,10 +617,9 @@ class InternetScheduleRepository(
                     val raw = current.candidates.singleOrNull { it.id == approved.id }
                     val contact = raw?.let { row -> current.freshContactEvidence?.get(row.id)?.takeIf { it.matchesFresh(parish, row) } }
                     val missingContact = approved.provider == OwnContactCandidateProvider.PROVIDER && contact == null
-                    val sameSourceConflict = current.candidates.any { it.validFor(parish) && it.provider == approved.provider &&
-                        it.outcome == ScheduleIdentityOutcome.CONFLICT && !it.verificationUnavailable && sameCandidateSource(it.sourceUrl, approved.sourceUrl) }
+                    val sameSourceConflict = observedConflicts.values.any { candidateCoversSource(it, approved.sourceUrl) }
                     // Fresh network rows require a fresh public identity check. Offline reading retains the old accepted copy.
-                    if (raw?.canConfirm(parish) != true || candidate?.canConfirm(parish) != true || missingContact) {
+                    if (raw?.canConfirm(parish) != true || candidate?.canConfirm(parish) != true || missingContact || sameSourceConflict) {
                         val conflict = candidate?.outcome == ScheduleIdentityOutcome.CONFLICT && candidate?.verificationUnavailable != true || sameSourceConflict
                         val replacement = current.candidates.any { it.provider == approved.provider &&
                             it.providerObjectId == approved.providerObjectId && it.sourceUrl != approved.sourceUrl }
@@ -550,7 +633,7 @@ class InternetScheduleRepository(
                     freshContactEvidence = contact
                     freshMapRow = raw?.takeIf { it.provider == OfficialMapCandidateProvider.PROVIDER }
                 }
-                if (website.isNotBlank() && sourceCandidates.any {
+                if (website.isNotBlank() && sessionCandidates.any {
                         candidateConflictsWithAcceptedSource(it, binding, previous.publication.takeUnless { changedSource })
                     }) {
                     needsVerification = true; binding = null; status = InternetScheduleStatus.UNAVAILABLE
@@ -610,7 +693,7 @@ class InternetScheduleRepository(
                             ?: initialScheduleState(parish)
                         if (snapshot.isSuccess && snapshotState == previous) {
                             val early = try { resolverSession.initialFastDiscovery(parish, emptySet(), { found ->
-                                val merged = mergeCandidateEvidence(parish, sourceCandidates, found.candidates)
+                                val merged = mergeCandidateEvidence(parish, sourceCandidates, found.evidenceRows())
                                 hasActionableFastCandidate(parish, previous, found, merged, emptySet())
                             }, excludedFastCandidateIds) }
                                 catch (cancelled: CancellationException) { throw cancelled }
@@ -624,11 +707,10 @@ class InternetScheduleRepository(
                             }
                             if (early != null) {
                                 recordCandidates(early.candidates)
-                                fastSite = provedSite(parish, emptySet(), early)?.takeUnless { site ->
-                                    sourceCandidates.any { it.outcome == ScheduleIdentityOutcome.CONFLICT &&
-                                        candidateCoversSource(it, site.url) }
-                                }
-                                if (coldFastDiscovery && fastSite == null && hasActionableFastCandidate(parish, previous,
+                                fastSite = provedSite(parish, emptySet(), early)?.takeUnless(::blockedDiscovery)
+                                // Selection keeps the same resolver session and deadline. Cached
+                                // OSM and provider reads are reused by the full proof graph.
+                                if (visit == null && coldFastDiscovery && fastSite == null && hasActionableFastCandidate(parish, previous,
                                         early.candidates, sourceCandidates, emptySet())) {
                                     pendingFastReceipt = early.fastMapReceipt
                                     pendingFastReview = snapshot.getOrNull() to previous.copy(
@@ -645,11 +727,11 @@ class InternetScheduleRepository(
                             return@withTimeoutOrNull true
                         }
                     }
+                    if (!currentVisit()) return@withTimeoutOrNull true
                     // A stale configured website must not bypass the source-identity check.
                     val site = (fastSite ?: lookup(if (needsVerification) parish.copy(website = "") else parish, emptySet(), resolverSession, ::recordCandidates))
                         ?.takeUnless { site ->
-                            sourceCandidates.any { it.outcome == ScheduleIdentityOutcome.CONFLICT &&
-                                candidateCoversSource(it, site.url) } ||
+                            blockedDiscovery(site) ||
                             needsVerification && (previous.publicationRejected || previous.sourceHasWithdrawals) &&
                                 !ScheduleDocumentLinks.sameSite(previous.website, site.url)
                         }
@@ -674,6 +756,7 @@ class InternetScheduleRepository(
                     freshContactEvidence?.responseForApproved(parish, approved, website)
                 }
                 val primary = importSource(parish, website, date, now, primaryBinding, prefetchedSchedule ?: contactResponse,
+                    currentVisit = ::currentVisit,
                     freshContactEvidence = freshContactEvidence?.takeIf { proof -> primaryBinding?.candidateConfirmation?.candidate
                         ?.let { proof.matchesApproved(parish, it, website) } == true },
                     freshMapRow = freshMapRow,
@@ -687,21 +770,26 @@ class InternetScheduleRepository(
                 accept(primary, primaryEvidence, primaryBinding)
                 // Neither a manual source nor an explicit rejection/withdrawal is a reason to
                 // shop for a different answer. This also protects persisted prior rejections.
-                if (primary.publication == null && custom.isBlank() && binding?.method != ScheduleBindingMethod.USER_CONFIRMED && !previous.publicationRejected && !sourceHasWithdrawals &&
+                val historicalOnly = visit != null && primary.publication?.events?.coversTodayOrLater(date) == false
+                if ((primary.publication == null || historicalOnly) && custom.isBlank() &&
+                    binding?.method != ScheduleBindingMethod.USER_CONFIRMED && !previous.publicationRejected && !sourceHasWithdrawals &&
                     !primary.rejected && !primary.hasWithdrawal) {
+                    if (!currentVisit()) return@withTimeoutOrNull true
                     phase(ScheduleImportPhase.FINDING_SITE)
                     val alternative = lookup(parish, primary.attemptedUrls + configured, resolverSession, ::recordCandidates)
-                        ?.takeUnless { site -> sourceCandidates.any { it.outcome == ScheduleIdentityOutcome.CONFLICT &&
-                            candidateCoversSource(it, site.url) } }
+                        ?.takeUnless(::blockedDiscovery)
                     if (alternative != null) {
                         val next = importSource(parish, alternative.url, date, now, alternative.binding, alternative.observedSchedule,
+                            currentVisit = ::currentVisit,
                             sourceConflict = ::knownConflict, onRegularRead = ::recheckRegularAt, importOwner = ownedProgress) { checkedWebsite, checkedSource, safety ->
                             // A different building at a new candidate cannot invalidate an
                             // older accepted source. Actual withdrawals of this parish can.
                             if (safety.unresolvedWithdrawal || safety.withdrawsAll || safety.withdrawnDates.isNotEmpty() || safety.withdrawnStarts.isNotEmpty())
                                 recordSafety(checkedWebsite, checkedSource, safety, alternative.evidenceUrl, alternative.binding)
                         }
-                        if (next.publication != null || next.hasWithdrawal || regular == null && next.regular != null)
+                        val usefulAlternative = if (historicalOnly) next.publication?.events?.coversTodayOrLater(date) == true
+                            else next.publication != null || regular == null && next.regular != null
+                        if (next.hasWithdrawal || usefulAlternative)
                             accept(next, alternative.evidenceUrl, alternative.binding)
                     }
                 }
@@ -709,6 +797,7 @@ class InternetScheduleRepository(
             }
             if (completed != true) status = InternetScheduleStatus.UNAVAILABLE
         } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: StaleSourceSearch) { return@withContext cached(parish) }
         catch (_: Exception) { status = InternetScheduleStatus.UNAVAILABLE }
         finally { phase(ScheduleImportPhase.FINISHED) }
         currentCoroutineContext().ensureActive()
@@ -773,8 +862,7 @@ class InternetScheduleRepository(
             candidateObservedIds = candidateObservedIds, candidateSearchIncomplete = candidateIncomplete,
             regularSchedule = regular?.takeIf { !needsVerification && !rejection && !sourceHasWithdrawals &&
                 !safetyObserved && sameCandidateSource(it.website, website) && !knownConflict(it.sourceUrl) })
-        runCatching { cache.write(parish.id, ScheduleCacheCodec.encode(result)) }
-        result
+        save(result)
     }
 
     private data class SourceAttempt(val website: String, val sourceUrl: String,
@@ -807,6 +895,7 @@ class InternetScheduleRepository(
     /** Each attempt has the same small crawl budget; refresh owns the single shared deadline. */
     private suspend fun importSource(parish: Parish, root: String, date: LocalDate, now: Instant, binding: ScheduleSiteBinding?,
         initialResponse: ScheduleResponse? = null,
+        currentVisit: () -> Boolean,
         freshContactEvidence: PublishedChildContactEvidence? = null,
         freshMapRow: ScheduleSourceCandidate? = null,
         sourceConflict: (String) -> Boolean = { false }, onRegularRead: (String, RegularScheduleSnapshot?) -> Unit, importOwner: Any,
@@ -864,14 +953,18 @@ class InternetScheduleRepository(
         }
         while (true) {
             currentCoroutineContext().ensureActive()
+            if (!currentVisit()) throw StaleSourceSearch()
             if (pending.isEmpty()) {
                 val parent = wordpressParent
-                if (bestEvents.isNotEmpty() || wordpressAttempted || parent == null) break
+                // Yesterday is accepted for context but is filtered out by the
+                // reader. It must not consume the one same-site REST rescue.
+                if (wordpressAttempted || parent == null || bestEvents.coversTodayOrLater(date)) break
                 wordpressAttempted = true
                 phase(ScheduleImportPhase.LOADING_PAGE)
                 // Every completed parent's safety result and withdrawals have already
                 // passed onSafety below. REST metadata cannot replace that context.
                 val found = wordpress.discover(website, parent, date)
+                if (!currentVisit()) throw StaleSourceSearch()
                 attempted += found.queries.map { it.requestUrl }
                 val exclusions = ScheduleSourceExclusions(attempted)
                 // Redirect/www aliases can collapse two results into one fetched page.
@@ -1256,7 +1349,8 @@ internal object ScheduleCacheCodec {
         val candidates = if (candidateIdentity == ScheduleEntityIdentity.fingerprint(parish)) {
             val values = root.get("sourceCandidates")?.takeUnless { it.isJsonNull }?.asJsonArray
             require(values == null || values.size() <= 20)
-            values?.mapNotNull { ScheduleSourceCandidate.decode(it, parish) }.orEmpty().distinctBy { it.id }
+            values?.mapNotNull { ScheduleSourceCandidate.decode(it, parish) }.orEmpty()
+                .groupBy { it.id }.values.map { rows -> rows.firstOrNull { it.explicitConflict } ?: rows.first() }
         } else emptyList()
         val dismissed = if (candidateIdentity == ScheduleEntityIdentity.fingerprint(parish))
             root.get("dismissedCandidateIds")?.takeUnless { it.isJsonNull }?.asJsonArray?.also { require(it.size() <= 40) }
@@ -1322,6 +1416,10 @@ fun Parish.withInternetSchedule(state: InternetScheduleState, now: Instant): Par
 
 
 internal fun mergeCandidateEvidence(parish: Parish, previous: List<ScheduleSourceCandidate>,
+    fresh: List<ScheduleSourceCandidate>): List<ScheduleSourceCandidate> =
+    combinedCandidateEvidence(parish, previous, fresh).take(20)
+
+private fun combinedCandidateEvidence(parish: Parish, previous: List<ScheduleSourceCandidate>,
     fresh: List<ScheduleSourceCandidate>): List<ScheduleSourceCandidate> {
     val merged = fresh.filter { it.validFor(parish) }.map { candidate ->
         val acceptedContact = previous.firstOrNull { it.id == candidate.id && it.validFor(parish) &&
@@ -1338,5 +1436,6 @@ internal fun mergeCandidateEvidence(parish: Parish, previous: List<ScheduleSourc
         merged.none { it.id == old.id } }
     val absentSuggestions = previous.filter { old -> old.validFor(parish) && old.outcome == ScheduleIdentityOutcome.INSUFFICIENT &&
         merged.none { it.id == old.id } }
-    return (absentConflicts + merged + absentSuggestions).distinctBy { it.id }.take(20)
+    val (negatives, others) = merged.partition { it.explicitConflict }
+    return (negatives + absentConflicts + others + absentSuggestions).distinctBy { it.id }
 }

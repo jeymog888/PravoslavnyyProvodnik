@@ -149,6 +149,7 @@ class OfficialMapCandidateProvider(
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { unavailable = true }
         return ScheduleCandidateDiscovery(candidates.distinctBy { it.id }.take(20), observed.distinct().take(200), incomplete, unavailable)
+            .retainingConflicts(parish, candidates)
     }
 
     /** Only the explicit main altar in the structured field supplies dedication evidence. */

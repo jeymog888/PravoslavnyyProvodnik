@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.outlined.Church
+import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Subway
@@ -98,6 +99,17 @@ private fun DiscoveryGroupTitle(group: DiscoveryGroup) {
             .testTag("discovery_group_${group.name}").semantics { heading() })
 }
 
+private data class NearbyResult(
+    val rows: List<NearbyChurchChoice>,
+    val map: DiscoveryResult.Success<DiscoveredChurch>?,
+    val accuracy: Float,
+    val precisePermission: Boolean,
+    val radius: Int,
+    val previousLocation: Boolean = false
+) {
+    val approximate get() = !precisePermission || accuracy > 100f
+}
+
 /** Owns one foreground request. A request generation also rejects non-cooperative late callbacks. */
 @Stable
 private class ChurchDiscoveryState(private val discovery: PlaceDiscovery, private val scope: CoroutineScope) {
@@ -108,7 +120,7 @@ private class ChurchDiscoveryState(private val discovery: PlaceDiscovery, privat
     var churches by mutableStateOf<DiscoveryResult.Success<DiscoveredChurch>?>(null); private set
     var areaLabel by mutableStateOf(""); private set
     var cityName by mutableStateOf(""); private set
-    var approximateLocation by mutableStateOf(false); private set
+    var nearby by mutableStateOf<NearbyResult?>(null); private set
     var resultVersion by mutableIntStateOf(0); private set
     private var generation = 0
     private var job: Job? = null
@@ -121,7 +133,7 @@ private class ChurchDiscoveryState(private val discovery: PlaceDiscovery, privat
         job?.cancel(); job = null; busy = null
         this.message = message
         locationFailure = null
-        if (clearResults) { cities = null; churches = null; areaLabel = ""; cityName = ""; approximateLocation = false; lastAttempt = null }
+        if (clearResults) { cities = null; churches = null; areaLabel = ""; cityName = ""; nearby = null; lastAttempt = null }
     }
     fun current(token: Int) = token == generation
     private fun begin(label: String): Int {
@@ -129,7 +141,21 @@ private class ChurchDiscoveryState(private val discovery: PlaceDiscovery, privat
         busy = label; resultVersion++
         return generation
     }
-    fun beginLocation(onRetry: () -> Unit): Int = begin("Определяем местоположение").also { lastAttempt = onRetry }
+    fun beginLocation(onRetry: () -> Unit): Int {
+        cancel(clearResults = nearby == null)
+        busy = "Определяем местоположение"
+        resultVersion++
+        lastAttempt = onRetry
+        return generation
+    }
+    fun refinementDeclined(token: Int) {
+        if (!current(token)) return
+        busy = null
+        message = if (nearby?.rows.isNullOrEmpty()) "Можно продолжить без точного местоположения. Найдите храм по названию."
+            else "Точное место не определено. Можно выбрать храм из прежнего списка."
+        if (nearby != null) lastAttempt = null
+        resultVersion++
+    }
     fun locationFailed(token: Int, failure: LocationFailure) {
         if (!current(token)) return
         busy = null; message = failure.message; locationFailure = failure; resultVersion++
@@ -174,11 +200,46 @@ private class ChurchDiscoveryState(private val discovery: PlaceDiscovery, privat
             finally { if (current(token)) { busy = null; resultVersion++ } }
         }
     }
-    fun searchChurches(center: GeoPoint, label: String, city: String, radius: Int = 3_000, approximate: Boolean = false,
+    fun searchNearby(center: GeoPoint, accuracy: Float, precise: Boolean, saved: List<Parish>) {
+        val token = ++generation
+        val radius = maxOf(3_000, ceil(accuracy / 1_000.0).toInt() * 1_000).coerceAtMost(5_000)
+        busy = "Ищем храмы"
+        // A new fix makes the previous distances unsafe, even while the map is still loading.
+        val previous = nearby?.takeIf { it.rows.isNotEmpty() }?.copy(previousLocation = true)
+        nearby = previous
+        // Keep beginLocation's retry. A retry must reacquire permission and a new position.
+        job = scope.launch {
+            try {
+                val response = try { discovery.findChurches(center, radius) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { DiscoveryResult.Failure(DiscoveryFailure.UNAVAILABLE) }
+                if (!current(token)) return@launch
+                val map = when (response) {
+                    is DiscoveryResult.Success -> response
+                    is DiscoveryResult.Failure -> null
+                }
+                val rows = nearbyChurchChoices(center, radius, map?.items.orEmpty(), saved)
+                if (rows.isEmpty() && previous != null) {
+                    message = if (map == null) "Карта недоступна. Среди сохранённых храмов поблизости ничего не нашлось."
+                        else "Для нового места не удалось найти храмы."
+                } else {
+                    nearby = NearbyResult(rows, map, accuracy, precise, radius)
+                    if (response is DiscoveryResult.Failure) message = when {
+                        rows.isEmpty() -> discoveryError(response.reason)
+                        response.reason == DiscoveryFailure.RATE_LIMITED -> "Поиск по карте временно ограничен. Список может быть неполным."
+                        else -> "Карта недоступна. Список может быть неполным."
+                    }
+                }
+            } finally {
+                if (current(token)) { busy = null; resultVersion++ }
+            }
+        }
+    }
+    fun searchChurches(center: GeoPoint, label: String, city: String, radius: Int = 3_000,
         landmark: DiscoveryLandmark? = null, churchQuery: String = "") {
         val token = begin("Ищем храмы")
-        lastAttempt = { searchChurches(center, label, city, radius, approximate, landmark, churchQuery) }
-        areaLabel = label; cityName = city; approximateLocation = approximate
+        lastAttempt = { searchChurches(center, label, city, radius, landmark, churchQuery) }
+        areaLabel = label; cityName = city
         job = scope.launch {
             try {
                 val response = if (landmark == null) discovery.findChurches(center, radius)
@@ -220,12 +281,13 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     var focusAfterScroll by remember { mutableStateOf(false) }
     var nameFilter by rememberSaveable { mutableStateOf("") }
     var pendingPermission by remember { mutableStateOf<Int?>(null) }
+    var pendingFine by remember { mutableStateOf<Int?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var draftCity by rememberSaveable { mutableStateOf("") }
     val manualDraft = rememberSaveableStateHolder()
 
     fun cancelSearch(clear: Boolean = false) {
-        pendingPermission = null; locator.stop()
+        pendingPermission = null; pendingFine = null; locator.stop()
         state.cancel(if (clear) null else "Поиск остановлен. Можно попробовать снова или выбрать храм вручную", clear)
     }
     fun cancelImport() { onSelectionCancelled(); adding = false; manualDraft.removeState("manual_church") }
@@ -242,21 +304,20 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     fun leave() { onSelectionCancelled(); cancelSearch(); onBack() }
     fun locate(token: Int) {
         if (!state.current(token)) return
-        locator.locateResult(maxAccuracyMeters = 5_000f) locationResult@{ result ->
+        locator.locateNearby locationResult@{ result ->
             if (!state.current(token)) return@locationResult
             when (result) {
                 is ForegroundLocationResult.Failed -> state.locationFailed(token, result.reason)
                 is ForegroundLocationResult.Located -> {
                     val location = result.fix
                     val accuracy = location.accuracyMeters
-                    if (accuracy == null || !accuracy.isFinite() || accuracy <= 0f || accuracy > 5_000f) {
+                    val center = GeoPoint(location.latitude, location.longitude)
+                    if (!center.isValid || accuracy == null || !accuracy.isFinite() || accuracy <= 0f || accuracy > 5_000f) {
                         state.locationFailed(token, LocationFailure.INACCURATE)
                         return@locationResult
                     }
-                    nameFilter = ""
-                    val radius = maxOf(3_000, ceil(accuracy / 1_000.0).toInt() * 1_000).coerceAtMost(5_000)
-                    state.searchChurches(GeoPoint(location.latitude, location.longitude), "Рядом с вами", "", radius,
-                        approximate = accuracy > 500f)
+                    state.searchNearby(center, accuracy, locator.hasFinePermission(),
+                        if (onSelectSaved != null) savedChurches else emptyList())
                 }
             }
         }
@@ -269,11 +330,26 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
             else state.locationFailed(token, LocationFailure.PERMISSION)
         }
     }
-    fun startNearby() {
-        focus.clearFocus(); keyboard?.hide(); nameFilter = ""; pendingPermission = null; locator.stop()
-        val token = state.beginLocation(::startNearby)
-        if (locator.hasPermission()) locate(token)
-        else { pendingPermission = token; permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+    val finePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val token = pendingFine
+        pendingFine = null
+        if (token != null && state.current(token)) {
+            if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true && locator.hasFinePermission()) locate(token)
+            else state.refinementDeclined(token)
+        }
+    }
+    fun startNearby(refine: Boolean = false) {
+        focus.clearFocus(); keyboard?.hide(); pendingPermission = null; pendingFine = null; locator.stop()
+        if (state.nearby == null) nameFilter = ""
+        val token = state.beginLocation { startNearby() }
+        when {
+            refine && !locator.hasFinePermission() -> {
+                pendingFine = token
+                finePermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            }
+            locator.hasPermission() -> locate(token)
+            else -> { pendingPermission = token; permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+        }
     }
     fun submitSearch() {
         if (query.trim().length < 2 || state.busy != null) return
@@ -295,12 +371,12 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     DisposableEffect(state, locator, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                pendingPermission = null; locator.stop()
+                pendingPermission = null; pendingFine = null; locator.stop()
                 state.cancel(if (state.busy != null) "Поиск остановлен после выхода из приложения" else null)
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { pendingPermission = null; locator.stop(); state.cancel(); lifecycle.removeObserver(observer) }
+        onDispose { pendingPermission = null; pendingFine = null; locator.stop(); state.cancel(); lifecycle.removeObserver(observer) }
     }
     val currentCancel by rememberUpdatedState(onSelectionCancelled)
     DisposableEffect(Unit) { onDispose { currentCancel() } }
@@ -324,6 +400,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     // Once a search answers, its results replace the initial preview instead of appearing
     // below six tall saved rows. Empty/failed searches keep the saved path available.
     val showSavedPreview = onSelectSaved != null && state.busy == null && state.cities?.items.isNullOrEmpty() &&
+        state.nearby?.rows.isNullOrEmpty() &&
         state.churches?.items.isNullOrEmpty() && state.churches?.landmarkChoices.isNullOrEmpty()
     val visibleSavedIds = if (showSavedPreview) (starred + personal + prepared).map { it.id }.toSet() else emptySet()
     // The preview is limited; the identity check must include the whole directory.
@@ -331,7 +408,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     val savedById = remember(savedChurches) { savedChurches.associateBy { it.id } }
     val previewQuery = query.trim().takeIf {
         mode == ChurchSearchMode.NAME && it.length >= 3 && state.busy == null && state.message == null &&
-            state.cities == null && state.churches == null && !adding
+            state.cities == null && state.churches == null && state.nearby == null && !adding
     }.orEmpty()
     var suggestions by remember(discovery, previewQuery) { mutableStateOf(emptyList<DiscoveredChurch>()) }
     LaunchedEffect(discovery, previewQuery) {
@@ -411,9 +488,11 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                         }) {
                             Icon(Icons.Default.Close, "Очистить поисковый запрос")
                         } }, modifier = Modifier.fillMaxWidth().focusRequester(queryFocus).testTag("discovery_query"))
-                    DiscoverySearchActions(mode, query.trim().length, state.busy == null, ::submitSearch, ::startNearby)
-                    if (!editingWithKeyboard) Text(
-                        "Сначала ищем на телефоне. При необходимости отправим в поиск запрос или примерный район.",
+                    DiscoverySearchActions(mode, query.trim().length, state.busy == null, ::submitSearch) { startNearby() }
+                    // IME visibility may change while a result is under the user's finger.
+                    // Keep the disclosure in the layout when the keyboard animates.
+                    Text(if (query.isBlank()) "Сначала ищем на телефоне. При необходимости отправим в поиск запрос или примерный район."
+                        else "Для поиска в сети можем отправить запрос или примерный район.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("discovery_privacy"))
                 }
@@ -438,6 +517,14 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                                 state.cancel("Не удалось открыть настройки телефона. Можно найти храм по названию")
                             }
                         }, modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_location_settings")) { Text("Включить местоположение") }
+                        if (state.locationFailure == LocationFailure.INACCURATE && state.nearby == null && !locator.hasFinePermission()) {
+                            Text("Можно разрешить точное местоположение или продолжить без него.",
+                                style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = { startNearby(refine = true) }, shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discovery_refine_location")) {
+                                Text("Уточнить местоположение")
+                            }
+                        }
                         if (state.canRetry) OutlinedButton(onClick = { state.retry() }, modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_retry")) { Text("Повторить поиск") }
                         if (state.locationFailure != null) TextButton(onClick = {
                             changeMode(ChurchSearchMode.NAME)
@@ -463,6 +550,61 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                     DiscoveryRow(city.name, subtitles.getValue(city.id), "discovery_city_${city.id}", icon = Icons.Outlined.LocationOn) {
                         focus.clearFocus(); keyboard?.hide(); nameFilter = ""
                         state.searchChurches(city.center, listOf(city.name, city.region).filter(String::isNotBlank).distinct().joinToString(" · "), city.name)
+                    }
+                }
+            }
+            state.nearby?.let { result ->
+                val filtered = filterNearbyResults(result.rows, nameFilter)
+                item(key = "nearby_heading") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NearbyHeading(result, state.busy == null) { startNearby(refine = true) }
+                        if (result.rows.size > 5 || nameFilter.isNotBlank())
+                            ResultFilter(nameFilter) { nameFilter = it }
+                    }
+                }
+                if (filtered.isEmpty()) item(key = "nearby_empty") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (nameFilter.isNotBlank()) "В списке нет совпадений" else "Попробуйте поиск по названию или адресу",
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("discovery_empty")
+                                .semantics { liveRegion = LiveRegionMode.Polite })
+                        if (nameFilter.isNotBlank()) TextButton(onClick = { nameFilter = ""; focus.clearFocus(); keyboard?.hide() },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_clear_filter")) { Text("Показать весь список") }
+                        else TextButton(onClick = ::editSearch, modifier = Modifier.heightIn(min = 48.dp)
+                            .testTag("discovery_refine")) { Text("Изменить запрос") }
+                    }
+                }
+                val labels = churchResultLabels(filtered.mapNotNull { it.place })
+                val names = filtered.groupingBy { it.title.trim().lowercase(Locale.ROOT) }.eachCount()
+                items(filtered, key = { "nearby:${it.id}" }) { row ->
+                    val saved = row.saved
+                    val place = row.place
+                    val group = saved?.discoveryGroup(favorites)
+                    val marker = when (group) {
+                        DiscoveryGroup.FAVORITES -> "В избранном"
+                        DiscoveryGroup.SAVED -> "Сохранён"
+                        else -> ""
+                    }
+                    val icon = when (group) {
+                        DiscoveryGroup.FAVORITES -> Icons.Default.Star
+                        DiscoveryGroup.SAVED -> Icons.Outlined.Bookmark
+                        else -> Icons.Outlined.Church
+                    }
+                    val distance = if (result.precisePermission && !result.previousLocation)
+                        nearbyDistanceLabel(row.distanceMeters, result.accuracy) else ""
+                    val address = if (place != null) labels.getValue(place.id) else churchAddressLine(requireNotNull(saved))
+                    val detail = listOf(distance, marker, address).filter(String::isNotBlank).joinToString(" · ")
+                    if (place != null) DiscoveryChurchRow(place, detail, "discovery_church_${place.id}",
+                        place.address.isBlank() || names.getValue(row.title.trim().lowercase(Locale.ROOT)) > 1, onOpenUrl,
+                        onChoose = {
+                            if (state.busy != null) cancelSearch()
+                            choosePlace(it)
+                        }, icon = icon)
+                    else if (saved != null && onSelectSaved != null) DiscoveryRow(saved.shortName, detail,
+                        "discovery_saved_${saved.id}", icon = icon) {
+                        if (state.busy != null) cancelSearch()
+                        focus.clearFocus(); keyboard?.hide()
+                        val selection = onSelectSaved(saved.id) { onQueryChange("") }
+                        if (selection == ChurchSelectionResult.FAILED || selection == ChurchSelectionResult.STALE) state.invalidSelection()
                     }
                 }
             }
@@ -495,7 +637,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(state.areaLabel, style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.testTag("discovery_result_title").semantics { heading() })
-                        Text(discoveryResultCaption(result, state.approximateLocation), style = MaterialTheme.typography.bodySmall,
+                        Text(discoveryResultCaption(result, approximate = false), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(when {
                                 result.provider == DiscoveryProvider.LOCAL_CATALOG -> "discovery_catalog_notice"
                                 nearbyByName -> "discovery_nearby_notice"
@@ -504,15 +646,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                                 else -> "discovery_area"
                             }))
                         CacheNotice(result.cacheStatus, result.fetchedAtEpochMillis)
-                        if (result.items.size > 5 || nameFilter.isNotBlank()) OutlinedTextField(nameFilter, { nameFilter = it.take(160) },
-                            label = { Text("В этом списке") }, placeholder = { Text("Храм или улица") }, singleLine = true,
-                            shape = MaterialTheme.shapes.medium,
-                            trailingIcon = { if (nameFilter.isNotEmpty()) IconButton(onClick = { nameFilter = "" }) {
-                                Icon(Icons.Default.Close, "Очистить фильтр")
-                            } },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); keyboard?.hide() }),
-                            modifier = Modifier.fillMaxWidth().testTag("discovery_name_filter"))
+                        if (result.items.size > 5 || nameFilter.isNotBlank()) ResultFilter(nameFilter) { nameFilter = it }
                     }
                 }
                 if (result.landmarkChoices.isEmpty() && filtered.isEmpty() && (result.items.isEmpty() || nameFilter.isNotBlank())) item {
@@ -610,8 +744,59 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
 }
 
 @Composable
+private fun NearbyHeading(result: NearbyResult, idle: Boolean, refine: () -> Unit) {
+    val map = result.map
+    Text(if (result.previousLocation) "Прежние результаты" else "Рядом с вами", style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.testTag("discovery_result_title").semantics { heading() })
+    val scope = if (map == null) "Только храмы с телефона" else "До ${result.radius / 1000} км"
+    val detail = if (result.approximate) "Место определено примерно. Ближайший храм может быть ниже в списке."
+        else "Сначала ближайшие по прямой."
+    val order = if (result.previousLocation) "Список для предыдущего местоположения. Расстояния скрыты."
+        else "$scope · $detail"
+    Text(order, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("discovery_order")
+        .semantics { liveRegion = LiveRegionMode.Polite })
+    if (result.approximate && !result.previousLocation) {
+        OutlinedButton(onClick = refine, enabled = idle, shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discovery_refine_location")) {
+            Text("Уточнить местоположение")
+        }
+        if (!result.precisePermission) Text("Можно разрешить точное местоположение или продолжить без него.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (map != null) {
+        val source = when (map.provider) {
+            DiscoveryProvider.PHOTON -> "Поиск по названию, список может быть неполным. Сверьте название и адрес православного храма."
+            DiscoveryProvider.LOCAL_CATALOG -> "В каталоге могут быть не все храмы. Сверьте адрес."
+            DiscoveryProvider.VK_MAPS -> "На карте могут быть не все храмы. Сверьте адрес."
+        }
+        Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag(when (map.provider) {
+                DiscoveryProvider.PHOTON -> "discovery_nearby_notice"
+                DiscoveryProvider.LOCAL_CATALOG -> "discovery_catalog_notice"
+                else -> "discovery_area"
+            }))
+        CacheNotice(map.cacheStatus, map.fetchedAtEpochMillis)
+    }
+}
+
+@Composable
+private fun ResultFilter(query: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(query, { onChange(it.take(160)) },
+        label = { Text("В этом списке") }, placeholder = { Text("Храм или улица") }, singleLine = true,
+        shape = MaterialTheme.shapes.medium,
+        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) {
+            Icon(Icons.Default.Close, "Очистить фильтр")
+        } },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); keyboard?.hide() }),
+        modifier = Modifier.fillMaxWidth().testTag("discovery_name_filter"))
+}
+
+@Composable
 private fun DiscoveryChurchRow(church: DiscoveredChurch, location: String, tag: String, showMap: Boolean,
-    onOpenUrl: (String) -> Unit, onChoose: (DiscoveredChurch) -> Unit) {
+    onOpenUrl: (String) -> Unit, onChoose: (DiscoveredChurch) -> Unit, icon: ImageVector = Icons.Outlined.Church) {
     val mapAction: (@Composable () -> Unit)? = if (showMap) {
         {
             IconButton(onClick = { onOpenUrl(church.sourceUrl) }, modifier = Modifier.size(48.dp)) {
@@ -619,7 +804,7 @@ private fun DiscoveryChurchRow(church: DiscoveredChurch, location: String, tag: 
             }
         }
     } else null
-    DiscoveryRow(church.name, location, tag, trailing = mapAction) { onChoose(church) }
+    DiscoveryRow(church.name, location, tag, icon = icon, trailing = mapAction) { onChoose(church) }
 }
 
 private fun churchResultLabels(churches: List<DiscoveredChurch>) = discoveryChoiceSubtitles(churches.map { church ->
@@ -657,6 +842,18 @@ private fun DiscoveryRow(title: String, subtitle: String, tag: String, icon: Ima
 }
 
 private val churchWordSeparator = Regex("[^\\p{L}\\p{N}]+")
+
+/** A known building can have different names on the map and in a personal card. */
+internal fun filterNearbyResults(rows: List<NearbyChurchChoice>, query: String): List<NearbyChurchChoice> {
+    val words = query.lowercase(Locale.ROOT).replace('ё', 'е').split(churchWordSeparator).filter(String::isNotBlank)
+    if (words.isEmpty()) return rows
+    return rows.filter { row ->
+        val text = listOfNotNull(row.place?.name, row.place?.city, row.place?.address, row.place?.region,
+            row.saved?.name, row.saved?.shortName, row.saved?.city, row.saved?.address)
+            .joinToString(" ").lowercase(Locale.ROOT).replace('ё', 'е')
+        words.all(text::contains)
+    }
+}
 
 /** Match words in any order across the name, town and street, without a second request. */
 internal fun filterChurchResults(items: List<DiscoveredChurch>, query: String): List<DiscoveredChurch> {
@@ -768,7 +965,7 @@ internal fun discoveryResultCaption(result: DiscoveryResult.Success<DiscoveredCh
     val area = buildList {
         if (result.queryCenter != null) add("В радиусе ${(result.radiusMeters ?: 3_000) / 1_000} км")
         if (approximate) add("местоположение приблизительное")
-        if (result.provider == DiscoveryProvider.PHOTON && result.queryCenter != null) add("список может быть неполным")
+        if (result.queryCenter != null && result.provider != DiscoveryProvider.LOCAL_CATALOG) add("список может быть неполным")
     }.joinToString("; ")
     val sourceNotice = result.notice?.takeUnless { it in setOf(
         "Рядом может быть несколько храмов с похожим названием. Сверьте адрес", "Сверьте название и адрес храма") }

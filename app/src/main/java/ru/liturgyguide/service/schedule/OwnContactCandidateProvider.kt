@@ -78,6 +78,7 @@ class OwnContactCandidateProvider(private val transport: ScheduleTransport, priv
             }.take(20)
             return ScheduleCandidateDiscovery(rows, observed.distinct().take(200), incomplete = true, unavailable = unavailable.get(),
                 freshContactEvidence = evidence.filter { (id, proof) -> rows.singleOrNull { it.id == id }?.let { proof.matchesFresh(parish, it) } == true })
+                .retainingConflicts(parish, found)
         }
 
         suspend fun load(url: String, scope: String): ScheduleResponse? {
