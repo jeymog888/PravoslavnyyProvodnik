@@ -133,6 +133,27 @@ class ParishVisitLookupTest {
         assertEquals(VisitEvidence(entrance, directions), report.entrance)
     }
 
+    @Test fun aSubheadingCanDisqualifyTheContactPageButCannotEstablishOwnership() = runBlocking {
+        val link = "<a href='/contacts'>Контакты</a>"
+        suspend fun lookup(heading: String, title: String = own): VisitReport {
+            val pages = pages(site to title + link, contacts to "<h1>Контакты</h1>$heading<p>$phone</p><p>$hours</p>")
+            return requireNotNull(ParishVisitLookup(pages).find(parish, source))
+        }
+        for (tag in listOf("h3", "h4", "h5", "h6", "div role='heading'")) {
+            val report = lookup("<$tag>Покровский храм</${tag.substringBefore(' ')}>")
+            assertNull(tag, report.phone)
+            assertNull(tag, report.hours)
+            assertTrue(tag, report.incomplete)
+            assertFalse(tag, VisitTopic.CONTACTS in report.links)
+        }
+        for (label in listOf("Никольский храм", "Контактная информация")) {
+            val actual = lookup("<h3>$label</h3><div hidden><h4>Покровский храм</h4></div>")
+            assertEquals(VisitEvidence("+73452000011", contacts), actual.phone)
+            assertFalse(actual.incomplete)
+        }
+        assertFalse(lookup("<h3>Никольский храм</h3>", "<h1>Добро пожаловать</h1>").hasFacts)
+    }
+
     @Test fun genericSiteCannotVouchForAnotherUnnamedPage() = runBlocking {
         for (invisible in listOf("", "<div style='display: none'>$own</div>",
             "<h1 style='visibility:hidden'>Никольский храм</h1>", "<div class='d-none'>$own</div>")) {

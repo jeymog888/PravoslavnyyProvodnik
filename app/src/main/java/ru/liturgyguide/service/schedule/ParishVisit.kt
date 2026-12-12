@@ -113,11 +113,18 @@ internal class ParishVisitLookup(private val transport: ScheduleTransport) {
 
     private enum class Match { OWN, GENERIC, FOREIGN }
     private fun scope(page: Document, parish: Parish): Match {
-        val headings = page.select("h1,h2,.site-title,[itemprop=legalName]").asSequence()
+        fun visibleHeadings(selector: String) = page.select(selector).asSequence()
             .filter { heading -> heading.closest(navigationExclusions) == null && !ScheduleHtmlDiscussion.contains(heading) &&
                 (heading.parents() + heading).none { hidden.containsMatchIn(it.attr("style")) } }
             .map { it.text() }.take(46).toList()
-        if (headings.size > 45) return Match.FOREIGN
+        val headings = visibleHeadings("h1,h2,.site-title,[itemprop=legalName]")
+        val sections = visibleHeadings("h3,h4,h5,h6,[role=heading]")
+        if (headings.size > 45 || sections.size > 45) return Match.FOREIGN
+        // A subsection may identify another church's contacts. It cannot prove page ownership.
+        if (sections.any { text ->
+                text.length > 240 || (ScheduleVenue.isLabel(text) &&
+                    ScheduleEntityIdentity.normalize(text) !in topicByCaption && !ScheduleVenue.matches(text, parish))
+            }) return Match.FOREIGN
         // A WordPress subtitle naming the rector also appears in the page title.
         // Match only the subtitle itself, never a further dedication or place of worship.
         val subtitle = Regex("(?iu)Официальный приходской сайт, по благословению настоятеля храма (?:иерея|протоиерея)(?: [а-яё-]{2,30}){0,3}")
