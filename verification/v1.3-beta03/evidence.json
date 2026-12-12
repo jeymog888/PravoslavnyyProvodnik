@@ -1,0 +1,1213 @@
+{
+  "created": "2026-12-13T02:12:34+03:00",
+  "version": "1.3.0-beta03-preview",
+  "code": 20,
+  "package": "ru.liturgyguide.preview",
+  "base": "7e9e238acba8bef84bb43aa2aca68f7e578c49e5",
+  "prepare": "063a971b3d2a570b001c1c5c5f329e92ccbf8f67",
+  "production": "aed0140568c9dbac9f89430af7defb5332a58a64",
+  "productionTree": "ae9dae694fdeed230317b631585cd2e1a7e1a787",
+  "testRevision": "aed0140568c9dbac9f89430af7defb5332a58a64",
+  "preview": {
+    "bytes": 58568740,
+    "sha256": "17eb5b21be9b426a598e2e01b2b7ff946ac962e21313601c3154c04fe518ec0a"
+  },
+  "instrumentation": {
+    "bytes": 9909907,
+    "sha256": "f64f6be8aa45ee113aeae02201b591344c94bb8e9ffccb55b31e8cccefdf5273"
+  },
+  "before": {
+    "bytes": 58458148,
+    "sha256": "e1c7ba9142b2ed74fab25e777fb988be3d992cb3c0d0237bf870bf127bc4aba0"
+  },
+  "signer": "Signer #1 certificate SHA-256 digest: b5aeb375d9b539e24d1d755f73b4a65ba63e4117b79110d52c95b088422c3f43",
+  "manifest": [
+    "package: ru.liturgyguide.preview",
+    "uses-permission: name='android.permission.INTERNET'",
+    "uses-permission: name='android.permission.RECORD_AUDIO'",
+    "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
+    "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+    "permission: ru.liturgyguide.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    "uses-permission: name='ru.liturgyguide.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
+  ],
+  "samePermissionListAndCertificate": true,
+  "syntheticPreferenceCopyMatched": true,
+  "junit": {
+    "result": "OK",
+    "tests": 2403,
+    "testClasses": 264,
+    "privateCorpusReceiptSha256": "f4776803f7d02751c7d1fab6023c07312faeccf25689c3d5f10225bef3c4281b"
+  },
+  "history": {
+    "control/touch": {
+      "total": 9,
+      "failures": [
+        "TodayReadingPolishNativeTest#previouslyShownFallbackRetainsItsPrimarySeparateChooserAndRestoresThemAfterLatePublication[false-411x914-font1]",
+        "TodayReadingPolishNativeTest#previouslyShownFallbackRetainsItsPrimarySeparateChooserAndRestoresThemAfterLatePublication[false-320x800-font2]",
+        "TodayReadingPolishNativeTest#previouslyShownFallbackRetainsItsPrimarySeparateChooserAndRestoresThemAfterLatePublication[true-320x800-font2]",
+        "SavedChurchFlowTest#favoriteDoesNotChooseAnotherParishOrEraseTheSavedStage"
+      ],
+      "seconds": 241.879,
+      "logSha256": "d93859642b7006e293c3fde1ef94ce499b0b9501a5b1df2f71be2a3d63cf574f"
+    },
+    "v5/quick": {
+      "total": 6,
+      "failures": [],
+      "seconds": 91.565,
+      "logSha256": "68b5989e72cd9ae1390bd0d6ed30def04b14fbd89ea75c4f6bfe5a91d2dc2972"
+    },
+    "v5/full": {
+      "total": 120,
+      "failures": [
+        "ChurchInputBoundaryTest#titleArrowAndSystemBackReturnOneLevelWithoutRepeatingTheSiteRequest"
+      ],
+      "seconds": 1729.732,
+      "logSha256": "3eaa3f60cc2a1229ae316c5def1bd67fc8b7832c4f38c9a41c7dd8a92a1ef14c"
+    },
+    "v6/matrix": {
+      "total": 21,
+      "failures": [
+        "TodayReadingPolishNativeTest#previouslyShownFallbackRetainsItsPrimarySeparateChooserAndRestoresThemAfterLatePublication[false-320x800-font2]",
+        "TodayReadingPolishNativeTest#previouslyShownFallbackRetainsItsPrimarySeparateChooserAndRestoresThemAfterLatePublication[true-320x800-font2]",
+        "BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp"
+      ],
+      "seconds": 118.575,
+      "logSha256": "a721e3fdccc7a17d5d5ff2c68a6df07be85749c8626f1c632f484d37f29db983"
+    },
+    "v6/repeat": {
+      "total": 17,
+      "failures": [],
+      "seconds": 145.228,
+      "logSha256": "6418b94076cffaa3e5a5cdb1d93b490fa111b22c33468894ca8ffd6fec1a6126"
+    },
+    "v7/accept": {
+      "total": 10,
+      "failures": [
+        "BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp"
+      ],
+      "seconds": 95.196,
+      "logSha256": "12069cf54b52de7f4385c7a4460e93102d4ee13b4a91eb8cb81bca1ccad44ecd"
+    },
+    "v7/temple": {
+      "total": 24,
+      "failures": [],
+      "seconds": 209.197,
+      "logSha256": "a9f8be6299a75885b96fb99fde468da34d2216ab1a462be60236f8f1f49a1b22"
+    },
+    "v8/full": {
+      "total": 120,
+      "failures": [],
+      "seconds": 508.518,
+      "logSha256": "85203f00212b823c09844c29bab663d0874a662203aafb86d7e2569ba82b0bd4"
+    },
+    "v8/focus": {
+      "total": 3,
+      "failures": [],
+      "seconds": 18.905,
+      "logSha256": "7bd3a4971dd4fe8fed068926c89a31832e2b5835fa95f10cef7df8927a9f2454"
+    },
+    "v8/matrix": {
+      "total": 22,
+      "failures": [],
+      "seconds": 252.477,
+      "logSha256": "6c85036e0d566ffc8e3c790bf28d9e3497546aa142080bfc8e3358c84f57bbc4"
+    }
+  },
+  "localAndroid": {
+    "v10/focus": {
+      "total": 4,
+      "failures": [
+        "BookReaderPolishTest#compactTwoHundredPercentFooterKeepsNamedTargetsAndUsefulReadingSpace"
+      ],
+      "seconds": 27.885,
+      "logSha256": "e39af7af99c6807a04037975c3152cdbe651f7e3ded6616a20b8b6a183b7cb1f"
+    },
+    "v10/full": {
+      "total": 128,
+      "failures": [
+        "BookReaderPlaybackTest#explainingAPlayingParagraphStopsItAndKeepsTheLatestLineWithoutAHiddenChapterFeed",
+        "BookReaderPlaybackTest#compactLargeTypeKeepsTheTempoAndPauseWithinReach"
+      ],
+      "seconds": 1079.906,
+      "logSha256": "57ce44fee6223d224278bedec7f21b5b23c933fa3cc0a4266f06fa7a15eff5da"
+    },
+    "v10/matrix": {
+      "total": 25,
+      "failures": [],
+      "seconds": 240.712,
+      "logSha256": "7167bd19a58da35519526d92762b13bd605ea8863a2d6a5028056c7ec6af7c57"
+    },
+    "v11/polish": {
+      "total": 1,
+      "failures": [],
+      "seconds": 12.593,
+      "logSha256": "6b1852826cb85b66da9217f0ec3769359176f0ee4bbbde1cf6ce3a27ba3d7ba8"
+    },
+    "v11/reader": {
+      "total": 35,
+      "failures": [
+        "BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp"
+      ],
+      "seconds": 260.012,
+      "logSha256": "d729d84143d6711d33c97ff2d341bb503e11074e822745a9cec69e08f37143b6"
+    },
+    "v13/keyboard": {
+      "total": 2,
+      "failures": [],
+      "seconds": 19.447,
+      "logSha256": "3d2b7eb5f69b631f4f678004641cb177228a64b0c4b455330bb1e7494fd236a1"
+    },
+    "v13/polish": {
+      "total": 1,
+      "failures": [],
+      "seconds": 24.658,
+      "logSha256": "75fc0e721de901449e24aa0fb8ffc7ce191933f1dd2bd49ed8badda6b46d050c"
+    },
+    "v13/reader": {
+      "total": 35,
+      "failures": [
+        "BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp"
+      ],
+      "seconds": 458.426,
+      "logSha256": "a9cc7a1306388fbee2e1eeb097e94889f6f2a730cc9426e35ab8cddcfd46fb0f"
+    }
+  },
+  "filters": {
+    "v10/matrix": [
+      "ru.liturgyguide.ui.ChurchInputBoundaryTest",
+      "ru.liturgyguide.ui.SavedChurchFlowTest#favoriteDoesNotChooseAnotherParishOrEraseTheSavedStage",
+      "ru.liturgyguide.ui.ReaderAccessibilityTest#ordinaryNavigationKeepsThreeColumnsAndWholeLabels",
+      "ru.liturgyguide.ui.ReaderAccessibilityTest#largeTextNavigationLeavesSpaceForChurchAndSettingsWithoutScalingTheirContent",
+      "ru.liturgyguide.ui.TodayReadingPolishNativeTest",
+      "ru.liturgyguide.ui.BookReadingUsabilityTest#allReadingModeNamesFitAt320And360DpAcrossSystemFontSizes",
+      "ru.liturgyguide.ui.BookUpdateOfferStabilityTest#darkLargeDelayedCandidateKeepsTheMeasuredLanguageMenuTarget",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp",
+      "ru.liturgyguide.ui.NearbyLocationFlowTest#refusingPermissionAllowsTypingImmediatelyWithoutStartingAnotherLookup",
+      "ru.liturgyguide.ui.NearbyLocationFlowTest#deniedPermissionHasLocalRetryAndRetryCanAcceptApproximatePermission",
+      "ru.liturgyguide.ui.ScheduleCandidateChoicesTest#emptyProviderFailureStillShowsItsRetryMessageAndNoConfirmation",
+      "ru.liturgyguide.ui.BookJourneyNavigationTest#genericEveningRequiresChoiceSurvivesRecreationAndOpensTheOtherTextWithoutLosingItsDate",
+      "ru.liturgyguide.ui.TodayScreenTest#aRestoredSuggestionBelongsToOneBuildingAndDayAndIsClearedByWithdrawal",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#detailsAndTheirScrollingCannotMoveTheBookAndCloseRestoresTheRussianLineAndTouchableEntry"
+    ],
+    "v10/focus": [
+      "ru.liturgyguide.ui.BookReaderPolishTest#compactTwoHundredPercentFooterKeepsNamedTargetsAndUsefulReadingSpace",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aRealCompactWindowAtTwoHundredPercentKeepsReadableScrollableHelpAndASeparateReturnInBothThemes",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aReviewedBriefExpandsInsideTheSheetAndItsCueBelongsToTheSelectedBook"
+    ],
+    "v10/full": [
+      "ru.liturgyguide.ui.TodayScreenTest#anUnconfirmedTimeOffersOneQuestionAndADatedListWithoutLosingYesterdaysBookmark",
+      "ru.liturgyguide.ui.GuideInteractionTest",
+      "ru.liturgyguide.ui.SecondaryDesignFlowTest",
+      "ru.liturgyguide.ui.ManualMomentDesignTest",
+      "ru.liturgyguide.ui.PersonalServiceTimeTest",
+      "ru.liturgyguide.ui.ChurchInputBoundaryTest",
+      "ru.liturgyguide.ui.ContinuousReaderFlowTest#scrollingIntoAnotherPartChangesItsTitleAndExplanationWithoutOpeningANewSession",
+      "ru.liturgyguide.ui.ReadingHelpFlowTest",
+      "ru.liturgyguide.ui.BookClueNavigationTest",
+      "ru.liturgyguide.ui.NoviceGuidanceFlowTest",
+      "ru.liturgyguide.ui.ReadingDraftFlowTest",
+      "ru.liturgyguide.ui.BookReaderPlaybackTest",
+      "ru.liturgyguide.ui.VisitFlowTest",
+      "ru.liturgyguide.ui.ChurchVisitFlowTest",
+      "ru.liturgyguide.ui.ChurchSearchUxTest",
+      "ru.liturgyguide.ui.ChurchReadingEntryTest",
+      "ru.liturgyguide.ui.DisplayAndOverviewTest"
+    ],
+    "v11/polish": [
+      "ru.liturgyguide.ui.BookReaderPolishTest#compactTwoHundredPercentFooterKeepsNamedTargetsAndUsefulReadingSpace"
+    ],
+    "v11/reader": [
+      "ru.liturgyguide.ui.BookReaderPolishTest",
+      "ru.liturgyguide.ui.BookReaderPlaybackTest",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aRealCompactWindowAtTwoHundredPercentKeepsReadableScrollableHelpAndASeparateReturnInBothThemes",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aReviewedBriefExpandsInsideTheSheetAndItsCueBelongsToTheSelectedBook",
+      "ru.liturgyguide.ui.ContinuousReaderFlowTest#scrollingIntoAnotherPartChangesItsTitleAndExplanationWithoutOpeningANewSession",
+      "ru.liturgyguide.ui.BookClueNavigationTest",
+      "ru.liturgyguide.ui.BookUpdateOfferStabilityTest#darkLargeDelayedCandidateKeepsTheMeasuredLanguageMenuTarget"
+    ],
+    "v13/keyboard": [
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp",
+      "ru.liturgyguide.ui.BookReaderPlaybackTest#explainingAPlayingParagraphStopsItAndKeepsTheLatestLineWithoutAHiddenChapterFeed"
+    ],
+    "v13/polish": [
+      "ru.liturgyguide.ui.BookReaderPolishTest#compactTwoHundredPercentFooterKeepsNamedTargetsAndUsefulReadingSpace"
+    ],
+    "v13/reader": [
+      "ru.liturgyguide.ui.BookReaderPolishTest",
+      "ru.liturgyguide.ui.BookReaderPlaybackTest",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aRealCompactWindowAtTwoHundredPercentKeepsReadableScrollableHelpAndASeparateReturnInBothThemes",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aReviewedBriefExpandsInsideTheSheetAndItsCueBelongsToTheSelectedBook",
+      "ru.liturgyguide.ui.ContinuousReaderFlowTest#scrollingIntoAnotherPartChangesItsTitleAndExplanationWithoutOpeningANewSession",
+      "ru.liturgyguide.ui.BookClueNavigationTest",
+      "ru.liturgyguide.ui.BookUpdateOfferStabilityTest#darkLargeDelayedCandidateKeepsTheMeasuredLanguageMenuTarget"
+    ]
+  },
+  "ci": [
+    {
+      "conclusion": "success",
+      "createdAt": "2026-12-12T20:55:53Z",
+      "headSha": "7bce2d2384bded3bc4df49aac4af13ce2661c9f3",
+      "status": "completed",
+      "updatedAt": "2026-12-12T21:18:28Z",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49025213261",
+      "id": "49025213261",
+      "jvm": {
+        "tests": 2396,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 262
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 44,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 4,
+        "counts": {
+          "ChurchSearchUxTest": 4,
+          "ChurchDiscoveryScreenTest": 24,
+          "ChurchVisitFlowTest": 8,
+          "ChurchReadingEntryTest": 8
+        }
+      },
+      "preparation": {
+        "environment": "READY",
+        "recovery_count": 1,
+        "test_exit_code": 0,
+        "tests_started": true,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "KNOWN_LAUNCHER_ANR",
+            "reason": "visible focused Android-owned launcher ANR",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "post-recovery",
+            "verdict": "LAUNCHER_TRANSITION",
+            "reason": "restarted HOME has no visible window yet"
+          },
+          {
+            "phase": "post-recovery-1",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-1",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-2",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          }
+        ]
+      }
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-12-12T21:20:35Z",
+      "headSha": "427769c0fd6f8b08f1c0ef078ee3ce401e90ab93",
+      "status": "completed",
+      "updatedAt": "2026-12-12T21:33:22Z",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49027707808",
+      "id": "49027707808",
+      "jvm": {
+        "tests": 2397,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 262
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 0,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 0,
+        "counts": {}
+      },
+      "preparation": {
+        "environment": "NOT_READY",
+        "recovery_count": 1,
+        "test_exit_code": null,
+        "tests_started": false,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "KNOWN_LAUNCHER_ANR",
+            "reason": "visible focused Android-owned launcher ANR",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "post-recovery",
+            "verdict": "NOT_READY",
+            "reason": "visible app during launcher transition"
+          }
+        ]
+      }
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-12-12T21:36:07Z",
+      "headSha": "2cf7700bf68db72ad260cc1701223fd4fa537a69",
+      "status": "completed",
+      "updatedAt": "2026-12-12T21:50:13Z",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49029282648",
+      "id": "49029282648",
+      "jvm": {
+        "tests": 2397,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 262
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 0,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 0,
+        "counts": {}
+      },
+      "preparation": {
+        "environment": "NOT_READY",
+        "recovery_count": 1,
+        "test_exit_code": null,
+        "tests_started": false,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "KNOWN_LAUNCHER_ANR",
+            "reason": "visible focused Android-owned launcher ANR",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "post-recovery",
+            "verdict": "NOT_READY",
+            "reason": "visible app during launcher transition"
+          }
+        ]
+      }
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-12-12T21:54:02Z",
+      "headSha": "7bcf84c95fde29c17308f293149452a58b3f0465",
+      "status": "completed",
+      "updatedAt": "2026-12-12T22:09:57Z",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49031059096",
+      "id": "49031059096",
+      "jvm": {
+        "tests": 2397,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 262
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 45,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 4,
+        "counts": {
+          "ChurchSearchUxTest": 4,
+          "ChurchDiscoveryScreenTest": 24,
+          "ChurchVisitFlowTest": 8,
+          "ChurchReadingEntryTest": 9
+        }
+      },
+      "preparation": {
+        "environment": "READY",
+        "recovery_count": 0,
+        "test_exit_code": 0,
+        "tests_started": true,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-1",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-2",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          }
+        ]
+      }
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-12-12T22:25:40Z",
+      "headSha": "9bb1ca4accab351b69561ae7d3b8331743cb84b7",
+      "status": "completed",
+      "updatedAt": "2026-12-12T22:43:01Z",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49034217085",
+      "id": "49034217085",
+      "jvm": {
+        "tests": 2403,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 264
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 46,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 4,
+        "counts": {
+          "ChurchSearchUxTest": 4,
+          "ChurchDiscoveryScreenTest": 24,
+          "ChurchVisitFlowTest": 9,
+          "ChurchReadingEntryTest": 9
+        }
+      },
+      "preparation": {
+        "environment": "READY",
+        "recovery_count": 0,
+        "test_exit_code": 0,
+        "tests_started": true,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-1",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-2",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          }
+        ]
+      }
+    },
+    {
+      "conclusion": "failure",
+      "createdAt": "2026-12-12T22:43:36Z",
+      "headSha": "730c8170025bd354fc3d3901e0e11a0401322ace",
+      "status": "completed",
+      "updatedAt": "2026-12-12T23:04:26Z",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49035972457",
+      "id": "49035972457",
+      "jvm": {
+        "tests": 2403,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 264
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 46,
+        "skipped": 0,
+        "failures": 1,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 4,
+        "counts": {
+          "ChurchSearchUxTest": 4,
+          "ChurchDiscoveryScreenTest": 24,
+          "ChurchVisitFlowTest": 9,
+          "ChurchReadingEntryTest": 9
+        }
+      },
+      "preparation": {
+        "environment": "READY",
+        "recovery_count": 0,
+        "test_exit_code": 1,
+        "tests_started": true,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-1",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-2",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          }
+        ]
+      }
+    }
+  ],
+  "measuredLaunches": {
+    "live": {
+      "timesMs": [
+        3051,
+        3333,
+        3100
+      ],
+      "medianMs": 3100
+    },
+    "v13": {
+      "timesMs": [
+        5453,
+        5921,
+        5558
+      ],
+      "medianMs": 5558
+    },
+    "pair19": {
+      "timesMs": [
+        3050,
+        2769,
+        3400
+      ],
+      "medianMs": 3050
+    },
+    "pair20": {
+      "timesMs": [
+        5696,
+        3750,
+        2899
+      ],
+      "medianMs": 3750
+    }
+  },
+  "contrast": {
+    "Light": {
+      "onPrimary/primary": 8.66,
+      "primary/surfaceContainerLow": 7.73,
+      "onSurfaceVariant/surfaceContainerLow": 6.0,
+      "onPrimaryContainer/primaryContainer": 9.95,
+      "onSecondaryContainer/secondaryContainer": 9.16,
+      "onSecondary/secondary": 6.95,
+      "secondary/surface": 6.89,
+      "secondaryContainer/surface": 1.21,
+      "secondary/background": 6.43,
+      "secondaryContainer/background": 1.13,
+      "outline/surfaceContainerLow": 3.86,
+      "outlineVariant/surfaceContainerLow": 1.24
+    },
+    "Dark": {
+      "onPrimary/primary": 7.72,
+      "primary/surfaceContainerLow": 8.94,
+      "onSurfaceVariant/surfaceContainerLow": 8.52,
+      "onPrimaryContainer/primaryContainer": 9.63,
+      "onSecondaryContainer/secondaryContainer": 9.48,
+      "onSecondary/secondary": 7.14,
+      "secondary/surface": 8.55,
+      "secondaryContainer/surface": 1.33,
+      "secondary/background": 9.69,
+      "secondaryContainer/background": 1.5,
+      "outline/surfaceContainerLow": 5.53,
+      "outlineVariant/surfaceContainerLow": 1.56
+    }
+  },
+  "device": {
+    "api": 35,
+    "initial": "1080x2400@420",
+    "screenSeries": "1080x2400@420 with nested test windows and overrides",
+    "wide": "1280x800@220",
+    "font": "1.0, 2.0"
+  },
+  "revisionOfMatrixAndFullSet": "9bb1ca4accab351b69561ae7d3b8331743cb84b7",
+  "revisionOfReaderFollowup": "aed0140568c9dbac9f89430af7defb5332a58a64",
+  "revisionOfFirstFollowup": "393434ec0d25c97d1243a69c636179cb73084398",
+  "screenshots": {
+    "01-arrival": {
+      "sha256": "bf1e979cd4102671b392e5f4f6cba824d006374b6c8e12c64f41e70e23881682",
+      "build": "9bb1ca4"
+    },
+    "02-guest": {
+      "sha256": "8630e817839159bb5536ca6d32b376f024f94dfdbb713cc40d4554fc75a26069",
+      "build": "9bb1ca4"
+    },
+    "03-communion": {
+      "sha256": "a3390a9b839b03e2fd11619332ecff8817516585ae0dcc269d54d8f15c2e6f04",
+      "build": "9bb1ca4"
+    },
+    "04-saturday": {
+      "sha256": "27d1d56e9e06d70f58b211f9c07003462c705ab701a81c1ae0c6957813f48603",
+      "build": "9bb1ca4"
+    },
+    "05-cherubic": {
+      "sha256": "860d9d5fef7313091866936dc105440baa58d13ac63fc35297674df9346c7f54",
+      "build": "9bb1ca4"
+    },
+    "06-known-time": {
+      "sha256": "ff064f2ca08a9b7dc739853a48c2ae37570a8f6be8d400469bdd9feac7b22f63",
+      "build": "9bb1ca4"
+    },
+    "07-personal": {
+      "sha256": "3232e8d77f61f00a1f53b6de371d754fce266f0b6d01ce457e8203a5aee6247f",
+      "build": "9bb1ca4"
+    },
+    "08-manual": {
+      "sha256": "dd6f278929329c983f3086eb038a268e8722ef2aeb135a6ea7b0ac5a33914f4b",
+      "build": "9bb1ca4"
+    },
+    "09-invalid-time": {
+      "sha256": "8f0619980faf8303e4ff3c66d3c0ec307950e11ead75cd55f93e96564397c4b3",
+      "build": "9bb1ca4"
+    },
+    "10-reader-before": {
+      "sha256": "6ab6e751e762343ae6a5058080818d6719d63f4f8bbd4862017d78049e721633",
+      "build": "aed0140"
+    },
+    "11-reader-after": {
+      "sha256": "646573fa81e72195e11554727ef11f9af2b603b70f30ff1f3e346c5e4f501e86",
+      "build": "aed0140"
+    },
+    "12-reader-meaning": {
+      "sha256": "b6ba971a7b576a13729065df049bc11737a4758a70e5e81fe816dcef7035f043",
+      "build": "aed0140"
+    },
+    "13-reader-order": {
+      "sha256": "fbc844635c1b6d22222e7ae73a42a022823caa4892cbcbe42768225fe6598b17",
+      "build": "aed0140"
+    },
+    "14-reader-words": {
+      "sha256": "60b37d8a2f4c7b42fb026e79e673cdc253bc0d81d772e04df3d5e20d3f640055",
+      "build": "aed0140"
+    },
+    "15-unsure": {
+      "sha256": "d1b6376a447ac6441d514353cf8938a2987fd5922ce8ebef04c7dfd8a45d2f00",
+      "build": "9bb1ca4"
+    },
+    "16-evening": {
+      "sha256": "9cecc20c55e309aec2d1a6b401764743df5ab37e68a964eb03053c0034081fa3",
+      "build": "9bb1ca4"
+    },
+    "17-cup": {
+      "sha256": "16ae6ffc26a277e72538991841aac87bf227c514b34cd57b57d97372babe51e3",
+      "build": "9bb1ca4"
+    },
+    "18-compare": {
+      "sha256": "f856daca6ba0abf40318ef19ee147b695953758cf3e5130eb0320bc18735df0e",
+      "build": "9bb1ca4"
+    },
+    "19-meaning": {
+      "sha256": "5da9fc2322d2f281969f30820783d596e2b5ff5983309b96d3e6658386f91963",
+      "build": "9bb1ca4"
+    },
+    "20-outline": {
+      "sha256": "5578cca5c2f8af6c6a84c62b6162bc7934b165b812c3cea8199913d0d3defbb5",
+      "build": "9bb1ca4"
+    },
+    "21-prayer": {
+      "sha256": "1e4dffd3312629fe28d4b629302ff3f80766b1419d8154066a691087716176b7",
+      "build": "9bb1ca4"
+    },
+    "22-large": {
+      "sha256": "cddc93c09d8ca0b5e98f6f4d79ed8015d92ebcc96356a72b03aaa31f5ef7a8a7",
+      "build": "9bb1ca4"
+    },
+    "23-gospel": {
+      "sha256": "615bb6331f6f068c99aa0c55d951a1d4020d1d8b4be21898885bb04095f7511b",
+      "build": "9bb1ca4"
+    },
+    "24-start": {
+      "sha256": "c497b729a73fc85b6dbc8da7b819361d9d5f770e7ce04874e29414d22bca26c3",
+      "build": "9bb1ca4"
+    },
+    "25-night": {
+      "sha256": "0fc9ad8f9a9103def967c8e53c3e0571f0a983076a0fe4f4d33bb761823c0f91",
+      "build": "9bb1ca4"
+    },
+    "26-vespers": {
+      "sha256": "3d24dc8c46576c873d019f9b068364a00cb295478013f0bf7f7f0ddbaed8dc8d",
+      "build": "9bb1ca4"
+    },
+    "27-home": {
+      "sha256": "972cbaf48add18f87e31b06b4d394501435826f5e7aa8ff6b5c42e3646928d7f",
+      "build": "9bb1ca4"
+    },
+    "28-prepare": {
+      "sha256": "c3a1decbd804c24c65d6c1310a7b55ecc104a1239af88f5a4a0b9ee71b70b31e",
+      "build": "9bb1ca4"
+    },
+    "29-map": {
+      "sha256": "30ee6ba33ef72ef365969713c60dda514bf573fcfadc2f2732cbfe73fc628a87",
+      "build": "9bb1ca4"
+    },
+    "30-morning": {
+      "sha256": "947645c0939c162e5431c223bc872c3c3e39d131703ec6e8d6f1e21b1405f5c1",
+      "build": "9bb1ca4"
+    },
+    "31-prayer-dialogue": {
+      "sha256": "6df95973b877a18a1740b1d87ab1d585eeaa7b2d631469ac312111e80bf8fab1",
+      "build": "9bb1ca4"
+    },
+    "32-word": {
+      "sha256": "b0339f5d325da128ff249f00c25404014349a4317c2d91e910da9ed67b801161",
+      "build": "9bb1ca4"
+    },
+    "33-reader-sights": {
+      "sha256": "7835e9d7315571082310783449dcb64c2a213b7864b3567d8655efcf73cc9b25",
+      "build": "aed0140"
+    },
+    "34-reader-found": {
+      "sha256": "80369e9f09e224219f9676cee2910e0d995cf424f092211f280db692ca960a15",
+      "build": "aed0140"
+    },
+    "35-common-prayer": {
+      "sha256": "58809b1e0310629de23f4392f0e7c18f60f1c45fb4ab05cac203f34b8e89520f",
+      "build": "9bb1ca4"
+    },
+    "36-visit-large": {
+      "sha256": "312470f85708abee7882e0ba337b5d4ba9b8cdc32b919dfff618b65acb80778d",
+      "build": "9bb1ca4"
+    },
+    "37-temple": {
+      "sha256": "55676d2dcad7aa4197b08ae689c20bea0e53f639f2e8489843b0249efe10456f",
+      "build": "9bb1ca4"
+    },
+    "38-choir": {
+      "sha256": "65687cad1ae5e96e022ef00f0d6a708b617e0e197c8403a2e9da3e447e894d67",
+      "build": "9bb1ca4"
+    },
+    "39-temple-night": {
+      "sha256": "4bce292666e8766191377c196d7f05b8c99fc3f347c14e544f0b34555faa8bd5",
+      "build": "9bb1ca4"
+    },
+    "40-outline-large": {
+      "sha256": "571a99d82744a3a0815e6da225ff9d2f801feca5785213456bf621ae1f14522d",
+      "build": "9bb1ca4"
+    },
+    "41-tempo": {
+      "sha256": "dba5ea9a50c9f77e10283c83f9d1370e4afe7bf40de60b3933eed9d6f0a2dc8d",
+      "build": "aed0140"
+    },
+    "42-now": {
+      "sha256": "91c8191a2d0ef4b053ab39e2052293c04fedcf04db20fc221cd0dbbab7124e88",
+      "build": "9bb1ca4"
+    },
+    "43-objects": {
+      "sha256": "87b4d09ac92494588cda75eca201270a5d1a7ea2eb6227992f4a078a15c45593",
+      "build": "9bb1ca4"
+    },
+    "44-censer": {
+      "sha256": "c91f6fab4bfc75ae30f3836e9b3341d7129088a92e051da80099d128658a6654",
+      "build": "9bb1ca4"
+    },
+    "45-entrance": {
+      "sha256": "50f7c1263bf77c308b3b9116a59f7b016d9a2cbbb88d7f4e5085e0fa6109301e",
+      "build": "9bb1ca4"
+    },
+    "46-entrance-guide": {
+      "sha256": "ff576c1a6c511816bee21575c2ef7378d08a84a86507bb26cdd590ef97c244a0",
+      "build": "9bb1ca4"
+    },
+    "47-quiet": {
+      "sha256": "aedf54886a98154936b875f8b53f0c2f33dfb999c803611781e9324c9f1b2251",
+      "build": "9bb1ca4"
+    },
+    "48-objects-night": {
+      "sha256": "d081c16234e13f5388702d28852e1fd4e62ed2ffb551440c2c8c1831fbc29a43",
+      "build": "9bb1ca4"
+    },
+    "49-home-objects": {
+      "sha256": "df15cf13e0debf9cbaf30a9b8b8de983be4b5934647cc7a1cf6d42d00d47f3ea",
+      "build": "9bb1ca4"
+    },
+    "50-hours": {
+      "sha256": "34cf2125bfcf81055218d422ecff9d900389492946e877a86c52fd4f2a0e29ef",
+      "build": "9bb1ca4"
+    },
+    "51-morning-parts": {
+      "sha256": "44fc01f2371a0eb75c7c6beacfc821e0982f9392f9bc13fcd290167922ff4c2b",
+      "build": "9bb1ca4"
+    },
+    "52-church-search": {
+      "sha256": "3e9ba9ae4b449886fc3a42feab6496b202aea061ddc85514961403a82b744192",
+      "build": "9bb1ca4"
+    },
+    "53-visit-day": {
+      "sha256": "f61be11544b9f91d3827c48dc7f84dd9a24b5de09cf2b2f7661847981420443f",
+      "build": "9bb1ca4"
+    },
+    "54-visit": {
+      "sha256": "281e8c45c11f7e2a4496f97e682b104cbc80cb74ead7459600d341bbcd690d6c",
+      "build": "9bb1ca4"
+    },
+    "55-visit-site": {
+      "sha256": "477bce3793bac5ab0d6a5b0627085c7705e86ab48d20ef8f75eeb4e2808efd54",
+      "build": "9bb1ca4"
+    },
+    "56-check-time": {
+      "sha256": "5965f7ba54c39e5247a5f909e6412edc844c6cfc76b7883172ae40b2fac939d4",
+      "build": "9bb1ca4"
+    },
+    "57-visit-schedule": {
+      "sha256": "35e87a59613fcc9dc4ec78e16a82e621695bd56567d813da32831a6ce74525e4",
+      "build": "9bb1ca4"
+    },
+    "58-visit-large": {
+      "sha256": "7d4cf2edad42bf04b7163264d139ff16b6f14977b70dd1d31b706883bc05dc28",
+      "build": "9bb1ca4"
+    },
+    "59-visit-source": {
+      "sha256": "e18bee71e6002eb538ca5b81f8af95b6318cf56f3bab438b33c7afcde13ae9d7",
+      "build": "9bb1ca4"
+    },
+    "60-compact-tempo": {
+      "sha256": "bec1d13c3e9875fa4b3b686642c89de0f76de880b5538defd808f6548a373831",
+      "build": "aed0140"
+    },
+    "61-visit-confirmed": {
+      "sha256": "f6143118fd13fe06378026087cfb8fd1fa9536a889142a0d82856558fbc32f6b",
+      "build": "9bb1ca4"
+    },
+    "62-visit-usual": {
+      "sha256": "73eb05126595178c5a00d60a3fd1b397ff00575af5524daf7ce674bdd42a0a7b",
+      "build": "9bb1ca4"
+    },
+    "63-visit-parish": {
+      "sha256": "eb73de706c65c3f40360df5cfde29d769a2a89a7c276ceb2d98985cbab167b3e",
+      "build": "9bb1ca4"
+    },
+    "64-reader-return": {
+      "sha256": "c6c0d55f4aff794426f5b0661d0e3d05feec421b91a320b26ca9c2c9dd41a666",
+      "build": "aed0140"
+    },
+    "65-settings": {
+      "sha256": "78f3128b10034ffecc7a6368fae1afc0efdf56662bc1b3854316aa6722865eb3",
+      "build": "9bb1ca4"
+    },
+    "67-about": {
+      "sha256": "b4ab8dd43767a0a3042fbe31b0e8c81b0a3cac52558716d58409bf9775f2cb9e",
+      "build": "9bb1ca4"
+    },
+    "70-catalog": {
+      "sha256": "603043c8beaaa99fad3788617c7a2f464c662b0c15422163d4561ddede20f303",
+      "build": "9bb1ca4"
+    },
+    "72-day": {
+      "sha256": "a68ad94703f7227ee8848c7240f270b1a53dec75ac9265c8052c17db9991fd82",
+      "build": "9bb1ca4"
+    },
+    "73-church-form-error": {
+      "sha256": "08fb45b0ef1b505e4894fb9473faa69fc692c44d6b68e289739cf4b9bf48b237",
+      "build": "9bb1ca4"
+    },
+    "74-church-source-error": {
+      "sha256": "002676fecedd34ad9310a52c8ac8436b2a5f59d3dffbde96e841062d21f9ddd2",
+      "build": "9bb1ca4"
+    },
+    "75-church-agenda": {
+      "sha256": "b69eb14523d7c4895ba520b9f7bbf50554b196a0c2748d0ce19be85cad77108f",
+      "build": "9bb1ca4"
+    },
+    "76-book-error": {
+      "sha256": "558a2395a112770402290f3532d8cbe5d41a3b10a8abe16a160cd0162484ef8e",
+      "build": "9bb1ca4"
+    },
+    "77-guest-time-large": {
+      "sha256": "4044652ab759c4e395f27b5045c4728c2861d435a341ad352e262ea073a9909f",
+      "build": "9bb1ca4"
+    },
+    "78-personal-large": {
+      "sha256": "4dc4cba0ffe8caa7342bdc153cc7caccb31139ebf4fdef979e1bcfa3a538e2fc",
+      "build": "9bb1ca4"
+    },
+    "79-manual-moment": {
+      "sha256": "cc6cbe1439ddf0a09e917d4dfd87c93d1f5d0ae09210ed0418cd6e6162ff27c8",
+      "build": "9bb1ca4"
+    },
+    "80-common-reader": {
+      "sha256": "3ee0bbfb84b7d9f3c9203ee6e0b785ef94c92eda05d1c22a9693a1a72a9a6538",
+      "build": "aed0140"
+    },
+    "81-unconfirmed": {
+      "sha256": "47f144faf06b8d22f98b3e8a2498f48ca128c94856cf51e7d7c6d3d16f5870b7",
+      "build": "9bb1ca4"
+    },
+    "85-church-disputed": {
+      "sha256": "cf197c3e1653a831463646908f51695a4674b2eb1e874e09cd47ac732b761b14",
+      "build": "9bb1ca4"
+    }
+  },
+  "comparison": {
+    "01-19.jpg": {
+      "source": "01-arrival.png",
+      "png": "f130c74a28f464c7a16c40f0e88a333b63c54c0c04a0b1c0f2a40e4f7306e344",
+      "jpg": "824d669ba69e185d96e29d4ea91b6df2ed03ad1e797c89bd5a1bfeca10dade7a"
+    },
+    "01-20.jpg": {
+      "source": "01-arrival.png",
+      "png": "bf1e979cd4102671b392e5f4f6cba824d006374b6c8e12c64f41e70e23881682",
+      "jpg": "cd8b7fe8a6e6f35f3c88b88d3c22a94d83a8f98b03e698fc07626766b555392f"
+    },
+    "52-19.jpg": {
+      "source": "52-church-search.png",
+      "png": "13409e7822977b35b2d08c2a0741df2440f3b2ecc018a41e729c1e59d2c2c4b1",
+      "jpg": "d83afcb74c49f191d3214b4010eb17a5ec3b8a33d7e2153a01d3499fcfadf15a"
+    },
+    "52-20.jpg": {
+      "source": "52-church-search.png",
+      "png": "3e9ba9ae4b449886fc3a42feab6496b202aea061ddc85514961403a82b744192",
+      "jpg": "f446933a9ea7d517d6c9d5c95906f64a8161dc613886e7564f7618288357f9a9"
+    },
+    "53-19.jpg": {
+      "source": "53-visit-day.png",
+      "png": "3557554917b9b636e22a85b4b1e17e5496b1bebf72304659e6f75570d8e8c255",
+      "jpg": "bb7928876b2992aa7e15a689c2e45191870094ca1e05474c092468e35504952b"
+    },
+    "53-20.jpg": {
+      "source": "53-visit-day.png",
+      "png": "f61be11544b9f91d3827c48dc7f84dd9a24b5de09cf2b2f7661847981420443f",
+      "jpg": "8a497701730406e577450545e3af11bf4b09e14932a66969fe1dd9c86d11a649"
+    },
+    "59-19.jpg": {
+      "source": "59-visit-source.png",
+      "png": "99243d10672a2b206f59beb47d7bf45fea9850388926d57788af1068d5604064",
+      "jpg": "7afa45948ca149a3b4addf9a692b16ef657a8e5a2728ca5ec508ed5395be73fe"
+    },
+    "59-20.jpg": {
+      "source": "59-visit-source.png",
+      "png": "e18bee71e6002eb538ca5b81f8af95b6318cf56f3bab438b33c7afcde13ae9d7",
+      "jpg": "9faf8698660aa0f0c26cae46ad25b87884bc14dcfffbd5655760d719b90a580a"
+    },
+    "09-19.jpg": {
+      "source": "09-invalid-time.png",
+      "png": "979c57854868104b67dda20f29d637cfbd6f57e2fc86ed19bdb76da64bafeb57",
+      "jpg": "f6a6baa2d1f7547de54097ffe42267e2996327f17ef491ff03f5da0c8e99a2e7"
+    },
+    "09-20.jpg": {
+      "source": "09-invalid-time.png",
+      "png": "8f0619980faf8303e4ff3c66d3c0ec307950e11ead75cd55f93e96564397c4b3",
+      "jpg": "2fe151e56e2ad0caf88c5ed0638df2f74a3e45064649ef83d0f4aaa848376108"
+    },
+    "29-19.jpg": {
+      "source": "29-map.png",
+      "png": "c78cd125ee5ea39938ca6b2e4465963f0e6b92cd44897b2f0e875f2adf60aa7b",
+      "jpg": "1126f5cb3802545967cd9233a1ef1cc3a53d47e770c617cbbe80c94a9c6eab95"
+    },
+    "29-20.jpg": {
+      "source": "29-map.png",
+      "png": "30ee6ba33ef72ef365969713c60dda514bf573fcfadc2f2732cbfe73fc628a87",
+      "jpg": "1617a2d8d3b0d4e7ee2ec979bc79dbc8dd906553771dc46f58ac50b1eb3cffcf"
+    },
+    "37-19.jpg": {
+      "source": "37-temple.png",
+      "png": "7346add39d0d7550a07760aef600e3b66b803cf004792fa80be9a045b291f17e",
+      "jpg": "594b28d23cee20cd418cfc9691afbf1f1482107084c95b6c4c7ca0b9d8c87946"
+    },
+    "37-20.jpg": {
+      "source": "37-temple.png",
+      "png": "55676d2dcad7aa4197b08ae689c20bea0e53f639f2e8489843b0249efe10456f",
+      "jpg": "3bb4bb65ea272402761a00754ffcad91d29d10d894154f0db7ab2c4b741591ca"
+    },
+    "11-19.jpg": {
+      "source": "11-reader-after.png",
+      "png": "1f0b0c552c9288bcb0c5d4197ea411d36ed23c252dde933b8572a477350ab788",
+      "jpg": "f91abf3c0118d5027873e112112ec7ee48ff50780acc3ddf14fd96031097372c"
+    },
+    "11-20.jpg": {
+      "source": "11-reader-after.png",
+      "png": "646573fa81e72195e11554727ef11f9af2b603b70f30ff1f3e346c5e4f501e86",
+      "jpg": "fedb0c55e012f523358bc085db16cd8025f071d1e880f4dc977b77f835ef699b"
+    },
+    "12-19.jpg": {
+      "source": "12-reader-meaning.png",
+      "png": "aae31b88cdcbcef349f2ec13c6e043639d7254b2372089df6bd71f1694ccafcd",
+      "jpg": "314415dae5b878c60cebae637c10fc39d97535d3d89a59bfb805db310bcd8716"
+    },
+    "12-20.jpg": {
+      "source": "12-reader-meaning.png",
+      "png": "b6ba971a7b576a13729065df049bc11737a4758a70e5e81fe816dcef7035f043",
+      "jpg": "0bc828b1fdbbc04320a2e46a0f58f57f240c078517d05d7c1993f7d091014403"
+    },
+    "64-19.jpg": {
+      "source": "64-reader-return.png",
+      "png": "c77160539a08fb0aa3ea588a48d9c5227ce0b9ea4cd34f2d9eb681daf0881c77",
+      "jpg": "055a27ac459876889d431af148da2f9200a4b6f2e2a7e515656a21650e555756"
+    },
+    "64-20.jpg": {
+      "source": "64-reader-return.png",
+      "png": "c6c0d55f4aff794426f5b0661d0e3d05feec421b91a320b26ca9c2c9dd41a666",
+      "jpg": "93b8e40188d67b0d8c5b7874da9f3e35055e9ea9d76561f4dbcbc90cf8bf76df"
+    },
+    "65-19.jpg": {
+      "source": "live65.png",
+      "png": "f86ecf578829e90135c893b7b2e6e74a9600205b9914c72e3cb2a09efc1b2317",
+      "jpg": "3faf2061af155c71039c3de4b4321dfffc7f9b95acaae4c2b0a286c526334953"
+    },
+    "65-20.jpg": {
+      "source": "65-settings.png",
+      "png": "78f3128b10034ffecc7a6368fae1afc0efdf56662bc1b3854316aa6722865eb3",
+      "jpg": "843baf5fbd9c36f43c451795b1b0bf5e8793042bdb8d278551cae5e23ea2747e"
+    },
+    "67-19.jpg": {
+      "source": "live67.png",
+      "png": "fa2a95e910b7cd2e33f4ebef91931931d5a724c98956dfd4a6a2fd75175f9398",
+      "jpg": "3f681bb44da4bb694eb2dbc18f321a703d59337231c0edaa0eba926ce5d8c785"
+    },
+    "67-20.jpg": {
+      "source": "67-about.png",
+      "png": "b4ab8dd43767a0a3042fbe31b0e8c81b0a3cac52558716d58409bf9775f2cb9e",
+      "jpg": "b114e5e4168ae0b4bb46a40d1325688b4c268704ac0601afbe1a003cb47b56f3"
+    },
+    "70-19.jpg": {
+      "source": "live70.png",
+      "png": "008b814d0981c7cb50a3c0cc168be4c76547248b0d27ddba8011f2fb9461f13d",
+      "jpg": "761af67037ded1742f9e691a0e8fe55de3f88716fc023b9bf14d7294d1727267"
+    },
+    "70-20.jpg": {
+      "source": "70-catalog.png",
+      "png": "603043c8beaaa99fad3788617c7a2f464c662b0c15422163d4561ddede20f303",
+      "jpg": "ff0715852fe809f14f4e87561502577f2af40329952b92cd4f443f6403422af6"
+    }
+  }
+}
