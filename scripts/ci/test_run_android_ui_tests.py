@@ -131,6 +131,57 @@ class WrapperChecks(unittest.TestCase):
             self.assertTrue(any(x[3:4] == ["pull"] for x in calls))
             return code, result, calls
 
+    def test_charging_overlay_never_counts_as_ready_or_grants_recovery(self):
+        for anr in (True, False):
+            state = fixture(anr)
+            state["windows"] += window("charge", "Wired Charging Animation", "com.android.systemui")
+            self.assertEqual(ci.readiness(state)["verdict"], "CHARGING_TRANSITION")
+            with patch.object(ci.time, "sleep", lambda _: None):
+                code, result, calls = self.run_fake([state, fixture()])
+            self.assertEqual(code, 0)
+            self.assertEqual(result["recovery_count"], 0)
+            self.assertEqual(calls.count(["test-suite"]), 1)
+            self.assertEqual([x["verdict"] for x in result["readiness"]],
+                             ["CHARGING_TRANSITION", "READY", "READY", "READY"])
+
+    def test_late_overlay_resets_readiness_and_preserves_recovery_limit(self):
+        state = fixture()
+        state["windows"] += window("charge", "Wired Charging Animation", "com.android.systemui")
+        for first, count in [([fixture(), fixture()], 0), ([fixture(True)], 1)]:
+            with patch.object(ci.time, "sleep", lambda _: None):
+                code, result, calls = self.run_fake(first + [state, fixture()])
+            self.assertEqual(code, 0)
+            self.assertEqual(result["recovery_count"], count)
+            self.assertEqual(calls.count(["test-suite"]), 1)
+            outcomes = [x["verdict"] for x in result["readiness"]]
+            self.assertIn("CHARGING_TRANSITION", outcomes)
+            self.assertEqual(outcomes[-2:], ["READY", "READY"])
+            self.assertEqual(len(outcomes), 5)
+
+    def test_charging_does_not_hide_unexpected_windows_or_repeat_the_suite(self):
+        for other in [window("extra", "Other", "android"), window("fake", "Wired Charging Animation", "other")]:
+            state = fixture()
+            state["windows"] += window("charge", "Wired Charging Animation", "com.android.systemui") + other
+            self.assertEqual(ci.readiness(state)["verdict"], "NOT_READY")
+            code, result, calls = self.run_fake([state, fixture()])
+            self.assertEqual(code, 3)
+            self.assertNotIn(["test-suite"], calls)
+
+    def test_charging_then_confirmed_launcher_error_and_stuck_overlay(self):
+        state = fixture(True)
+        state["windows"] += window("charge", "Wired Charging Animation", "com.android.systemui")
+        with patch.object(ci.time, "sleep", lambda _: None):
+            code, result, calls = self.run_fake([state, fixture(True), fixture()])
+        self.assertEqual(code, 0)
+        self.assertEqual(result["recovery_count"], 1)
+        self.assertEqual(calls.count(["test-suite"]), 1)
+        ticks = iter(range(0, 1000))
+        with patch.object(ci.time, "monotonic", lambda: next(ticks)), patch.object(ci.time, "sleep", lambda _: None):
+            code, result, calls = self.run_fake([state])
+        self.assertEqual(code, 3)
+        self.assertEqual(result["recovery_count"], 0)
+        self.assertNotIn(["test-suite"], calls)
+
     def test_boot_transition_to_home_starts_once_without_reset(self):
         code, result, calls = self.run_fake([boot_fixture(), boot_fixture(), fixture()])
         self.assertEqual(code, 0); self.assertEqual(result["recovery_count"], 0)

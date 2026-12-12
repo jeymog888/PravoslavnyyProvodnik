@@ -4,6 +4,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -14,8 +15,11 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.liturgyguide.model.Parish
+import ru.liturgyguide.model.ParishService
 import ru.liturgyguide.model.WorshipKind
 import ru.liturgyguide.service.ReadingClue
+import ru.liturgyguide.service.schedule.*
 import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
@@ -43,12 +47,18 @@ class VisitFlowTest {
         compose.waitForIdle()
     }
 
+    private fun assertExample() {
+        compose.onNodeWithText("Пример службы").assertIsDisplayed()
+        compose.onNodeWithTag("visit_published", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("visit_open_text").assertDoesNotExist()
+    }
+
     @Test fun previewIsUndatedWithoutAPublicationAndAnExplanationIsReversible() {
         start()
         compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("visit_preview"))
         captureReadingScreen("27-home")
         compose.onNodeWithTag("visit_preview").performClick()
-        compose.onNodeWithTag("visit_published").assertDoesNotExist()
+        assertExample()
         compose.onNodeWithTag("visit_question").assertDoesNotExist()
         compose.onNodeWithTag("visit_pick_VESPERS").assertDoesNotExist()
         compose.onNodeWithTag("visit_walk").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -83,6 +93,103 @@ class VisitFlowTest {
         tap("moment_close")
         tap("visit_close")
         assertNull(opened)
+    }
+
+    private val now = Instant.parse("2026-12-12T05:59:58Z")
+    private var tapTime = now
+    private val church = Parish("selected", "Храм святителя Николая", "Никольский храм", "Москва",
+        "ул. Садовая, 12", "", "https://parish.example/", "Europe/Moscow",
+        "https://parish.example/services", "", "2026-12-01", "2026-12-31", emptyList(), "", "")
+    private val morning = InternetService("2026-12-12", "09:00", "Литургия", "liturgy")
+    private val tomorrow = morning.copy(date = "2026-12-13")
+    private val publication = SchedulePublication(church.id, church.timezone, church.website, church.sourceUrl,
+        now.toString(), listOf(morning, tomorrow))
+    private val ready = InternetScheduleState(church.id, InternetScheduleStatus.READY,
+        sourceUrl = church.sourceUrl, publication = publication)
+    private val selectedChurch = mutableStateOf(church)
+    private val schedule = mutableStateOf(ready)
+    private val openedServices = mutableListOf<ParishService>()
+
+    private fun startPublished() {
+        compose.setContent {
+            GuideTheme(false) {
+                TodayScreen(selectedChurch.value, now, schedule.value, null, null, {}, {},
+                    { _, _, _ -> fail("A published service must keep its exact occurrence") }, {}, {}, null,
+                    { GuideBottomBar("home", {}, {}, {}) }, onOpenService = { openedServices += it },
+                    visitNow = { tapTime })
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun tapHome(tag: String) {
+        compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun introductionOpensOnlyTheSelectedDaysPublicationAndLetsMeExploreAnotherExample() {
+        startPublished()
+        tapHome("today_day_tomorrow")
+        tapHome("visit_preview")
+        compose.onNodeWithText("По расписанию храма").assertIsDisplayed()
+        compose.onNodeWithTag("visit_open_text").assertHasClickAction().assertHeightIsAtLeast(48.dp).assertIsDisplayed()
+        compose.onNodeWithTag("visit_published", useUnmergedTree = true)
+            .assertTextEquals("13 декабря · 09:00 · Никольский храм")
+        captureReadingScreen("61-visit-confirmed")
+        tap("visit_switch")
+        tap("visit_pick_VESPERS")
+        assertExample()
+        tap("visit_switch")
+        tap("visit_pick_LITURGY")
+        assertTrue(openedServices.isEmpty())
+        tap("visit_open_text")
+        assertEquals(listOf(ParishService(tomorrow.date, tomorrow.time, tomorrow.title, tomorrow.kind)), openedServices)
+        compose.onNodeWithTag("visit_sheet").assertDoesNotExist()
+    }
+
+    @Test fun aWithdrawnServiceIsNeverReplacedWhileTheIntroductionIsOpen() {
+        startPublished()
+        tapHome("visit_preview")
+        compose.onNodeWithTag("visit_open_text").assertIsDisplayed()
+        compose.runOnIdle { schedule.value = ready.copy(sourceHasWithdrawals = true) }
+        assertExample()
+        compose.runOnIdle { schedule.value = ready.copy(publication = publication.copy(events = listOf(tomorrow))) }
+        assertExample()
+        tap("visit_prepare")
+        compose.onNodeWithTag("visit_open_text").assertDoesNotExist()
+        tap("visit_back")
+        tap("visit_close")
+        tapHome("visit_preview")
+        compose.onNodeWithTag("visit_published", useUnmergedTree = true)
+            .assertTextEquals("13 декабря · 09:00 · Никольский храм")
+        assertTrue(openedServices.isEmpty())
+    }
+
+    @Test fun tapAtTheStartBeforeTheNextClockTickDoesNotOpenTomorrow() {
+        startPublished()
+        tapHome("visit_preview")
+        compose.onNodeWithTag("visit_published", useUnmergedTree = true)
+            .assertTextEquals("12 декабря · 09:00 · Никольский храм")
+        compose.runOnIdle { tapTime = now.plusSeconds(2) }
+        tap("visit_open_text")
+        assertExample()
+        assertTrue(openedServices.isEmpty())
+    }
+
+    @Test fun aNewPublicationOrAnotherBuildingCannotAttachItselfToAnOpenExample() {
+        schedule.value = ready.copy(publication = publication.copy(yearInferred = true))
+        startPublished()
+        tapHome("visit_preview")
+        assertExample()
+        compose.runOnIdle { schedule.value = ready }
+        assertExample()
+        tap("visit_close")
+        tapHome("visit_preview")
+        compose.onNodeWithTag("visit_open_text").assertIsDisplayed()
+        compose.runOnIdle { selectedChurch.value = church.copy(address = "ул. Лесная, 8") }
+        assertExample()
+        assertTrue(openedServices.isEmpty())
     }
 
     private fun tapWord(tag: String, word: String) {

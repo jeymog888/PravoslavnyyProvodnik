@@ -93,8 +93,12 @@ def readiness(data, *, after_launcher_restart=False):
             raise ValueError("focus absent/not visible in inventory")
         known_anr = focused[:3] == (ANR_TITLE, "1000", "android")
         boot_transition = focused[:3] == BOOT_WINDOW
+        charging = False
         for title, uid, package, visible in inventory.values():
             if not visible:
+                continue
+            if (package, title) == ("com.android.systemui", "Wired Charging Animation"):
+                charging = True
                 continue
             allowed = (package, title) in DECOR or (package == HOME_PACKAGE and title in HOME_TITLES)
             if known_anr and (title, uid, package) == (ANR_TITLE, "1000", "android"):
@@ -103,6 +107,8 @@ def readiness(data, *, after_launcher_restart=False):
                 allowed = True
             if not allowed:
                 return {"verdict": "NOT_READY", "reason": "unexpected visible window", "window": [package, title]}
+        if charging:
+            return {"verdict": "CHARGING_TRANSITION", "reason": "system charging animation still visible"}
         if boot_transition:
             return {"verdict": "BOOT_TRANSITION", "reason": "visible focused Settings FallbackHome; not normal HOME", "home": home}
         if known_anr:
@@ -121,6 +127,19 @@ def prepare(args, read, snapshot, result, clock=None):
     state = readiness(original)
     result["readiness"] = [{"phase": "preflight", **state}]
     deadline = clock() + 20
+    # Do not start a suite behind a charging overlay. Preserve the first observation
+    # and wait for fresh evidence, including a new screenshot before any launcher action.
+    sample = 0
+    while state["verdict"] == "CHARGING_TRANSITION":
+        if clock() >= deadline:
+            result["environment_error"] = "charging overlay still visible at preparation deadline"
+            return False
+        sample += 1
+        time.sleep(min(0.25, max(0, deadline - clock())))
+        phase = "charging-" + str(sample)
+        original = snapshot(phase, health_only=True, with_screen=True, deadline=deadline)
+        state = readiness(original)
+        result["readiness"].append({"phase": phase, **state})
     allow_boot_transition = state["verdict"] == "BOOT_TRANSITION"
     if state["verdict"] == "KNOWN_LAUNCHER_ANR" and args.recover_known_launcher_anr and args.serial == "emulator-5554" and original.get("screen_recorded") is True:
         result["recovery_count"] = 1
@@ -138,7 +157,7 @@ def prepare(args, read, snapshot, result, clock=None):
             post = readiness(snapshot(phase, health_only=True, with_screen=attempt == 0, deadline=deadline),
                              after_launcher_restart=True)
             result["readiness"].append({"phase": phase, **post})
-            if post["verdict"] != "LAUNCHER_TRANSITION" or clock() >= deadline:
+            if post["verdict"] not in ("LAUNCHER_TRANSITION", "CHARGING_TRANSITION") or clock() >= deadline:
                 break
             time.sleep(min(0.25, max(0, deadline - clock())))
             attempt += 1
@@ -161,7 +180,8 @@ def prepare(args, read, snapshot, result, clock=None):
             consecutive += 1
             if consecutive == 2:
                 return True
-        elif allow_boot_transition and state["verdict"] == "BOOT_TRANSITION":
+        elif state["verdict"] == "CHARGING_TRANSITION" or (
+                allow_boot_transition and state["verdict"] == "BOOT_TRANSITION"):
             consecutive = 0
             time.sleep(min(0.25, max(0, deadline - clock())))
         else:

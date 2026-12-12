@@ -36,7 +36,15 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class VisitPlan(val service: ParishService, val kind: WorshipKind, val startsAt: Instant)
+internal data class VisitPlan(
+    val service: ParishService, val kind: WorshipKind, val startsAt: Instant,
+    val parishIdentity: String, val sourceUrl: String
+) {
+    // Keep only the identity of the offered occurrence across recreation. A refreshed
+    // timetable may confirm it again, but must never substitute another liturgy.
+    fun identity(day: LocalDate) = arrayListOf(day.toString(), parishIdentity, sourceUrl,
+        service.date, service.time, service.title, service.kind, kind.name, startsAt.toString())
+}
 
 /** A preview may illustrate a kind of service without promising it will take place.
  * Show a date only for the very next unambiguous entry from a current edition. */
@@ -59,9 +67,18 @@ internal fun nextVisit(church: Parish?, state: InternetScheduleState?, now: Inst
         if (ServiceBookSelection.readingScope(row.title) != null || ServiceBookSelection.isCombinedEvening(row.title)) return null
         val route = ServiceBookSelection.resolve(row, church) ?: return null
         if (route.journeyContext != null) return null
-        return VisitPlan(row, route.activeKey.worship, time)
+        return VisitPlan(row, route.activeKey.worship, time, agenda.owner, agenda.sourceUrl)
     }
     return null
+}
+
+/** Recheck with the parish clock at the tap, including the interval between UI ticks. */
+internal fun VisitPlan.confirmedAt(church: Parish?, state: InternetScheduleState?, now: Instant,
+    selectedDay: LocalDate, displayedToday: LocalDate): Boolean {
+    if (church == null || startsAt <= now) return false
+    val zone = runCatching { ZoneId.of(church.timezone) }.getOrNull() ?: return false
+    if (now.atZone(zone).toLocalDate() != displayedToday) return false
+    return this == nextVisit(church, state, now, selectedDay.takeUnless { it == displayedToday })
 }
 
 private fun VisitPlan.caption(): String = LocalDate.parse(service.date)
@@ -109,6 +126,26 @@ internal fun VisitCard(plan: VisitPlan?, onOpen: () -> Unit) {
 
 private enum class VisitPage { INTRO, CHOOSE, PREPARE, WALK }
 
+@Composable
+private fun PublishedVisitLink(book: VisitPlan, churchName: String?, onOpen: () -> Unit) {
+    Surface(onClick = onOpen, shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("visit_open_text")
+            .semantics { role = Role.Button }) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Открыть текст службы", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary)
+                Text(listOfNotNull(book.caption(), churchName).joinToString(" · "),
+                    Modifier.testTag("visit_published"), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: String?,
@@ -119,6 +156,9 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
     val book = plan?.takeIf { it.kind == kind }
     val intro = page == VisitPage.INTRO
     val home = { page = VisitPage.INTRO }
+    fun openText(from: VisitPage) {
+        if (page == from && book != null && kind == book.kind) onPublished?.invoke(book.service)
+    }
     GuideModalSheet(onClose) {
         androidx.activity.compose.BackHandler(enabled = !intro, onBack = home)
         if (page == VisitPage.WALK) {
@@ -127,7 +167,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
             val label = when (page) {
                 VisitPage.CHOOSE -> "О какой службе узнать?"
                 VisitPage.PREPARE -> "Где что в храме"
-                else -> "Перед службой"
+                else -> if (book == null) "Пример службы" else "По расписанию храма"
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 22.dp).testTag("visit_sheet")
@@ -136,7 +176,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                     if (!intro) IconButton(onClick = home, modifier = Modifier.testTag("visit_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
                     }
-                    Text(label, Modifier.weight(1f).semantics { heading() },
+                    Text(label, Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite },
                         style = if (intro) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleLarge,
                         color = if (intro) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface)
                     IconButton(onClick = onClose, modifier = Modifier.testTag("visit_close")) { Icon(Icons.Default.Close,"Закрыть") }
@@ -157,12 +197,14 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                                             modifier = Modifier.padding(start = 6.dp))
                                     }
                                 }
-                                if (book != null) Text(listOfNotNull(book.caption(), churchName).joinToString(" · "),
-                                    Modifier.testTag("visit_published"), style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary)
                             }
                             if (LocalDensity.current.fontScale < 1.3f && kind.title.length < 14)
                                 VisitVignette(Modifier.size(88.dp))
+                        }
+                        if (book != null) {
+                            if (onPublished != null) PublishedVisitLink(book, churchName) { openText(VisitPage.INTRO) }
+                            else Text(listOfNotNull(book.caption(), churchName).joinToString(" · "),
+                                Modifier.testTag("visit_published"), style = MaterialTheme.typography.bodyMedium)
                         }
                         ServiceText(reading.purpose, Modifier.testTag("visit_purpose"))
                         Spacer(Modifier.height(2.dp))
@@ -206,7 +248,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (book != null && onPublished != null) {
                             Text(book.service.title, style = MaterialTheme.typography.titleSmall)
-                            Button(onClick = { onPublished(book.service) }, modifier = Modifier.fillMaxWidth()
+                            Button(onClick = { openText(VisitPage.PREPARE) }, modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = 52.dp).testTag("visit_open_text")) { Text("Открыть текст на " + book.caption()) }
                         } else if (churchName == null) {
                             TextButton(onClick = onFindChurch, modifier = Modifier.fillMaxWidth()

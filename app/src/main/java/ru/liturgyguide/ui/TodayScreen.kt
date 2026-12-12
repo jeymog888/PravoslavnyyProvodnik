@@ -47,7 +47,8 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
     personalReadings: List<PersonalReading> = emptyList(),
     onReadFromClue: ((LocalDate, WorshipKind, Boolean, ReadingClue) -> Unit)? = null,
     onSaveReading: ((LocalDate, PersonalReading?) -> Boolean)? = null,
-    onToggleDark: (() -> Unit)? = null) {
+    onToggleDark: (() -> Unit)? = null,
+    visitNow: () -> Instant = { now }) {
     val zone = remember(church?.timezone) {
         runCatching { ZoneId.of(church?.timezone ?: ZoneId.systemDefault().id) }.getOrDefault(ZoneId.of("Europe/Moscow"))
     }
@@ -98,11 +99,20 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
     var guideMenu by rememberSaveable { mutableStateOf(false) }
     val visit = remember(church, ownState, now.epochSecond / 60, date) {
         nextVisit(church, ownState, now, date.takeUnless { it == today })
-    }?.takeIf { it.startsAt > now }
+    }?.takeIf { it.startsAt > now && ownState?.publication?.isFresh(now) == true }
     val latestVisit by rememberUpdatedState(visit)
+    val latestVisitOwner by rememberUpdatedState(owner)
     var visitStart by rememberSaveable(owner) { mutableStateOf<WorshipKind?>(null) }
+    var visitAnchor by rememberSaveable(owner) { mutableStateOf<ArrayList<String>?>(null) }
+    fun closeVisit() {
+        visitStart = null
+        visitAnchor = null
+    }
     val showVisit: () -> Unit = {
-        if (onSourceSearchInteraction()) visitStart = latestVisit?.kind ?: WorshipKind.LITURGY
+        if (latestVisitOwner == owner && latestVisit == visit && onSourceSearchInteraction() && latestVisit == visit) {
+            visitAnchor = visit?.takeIf { it.confirmedAt(church, ownState, visitNow(), date, today) }?.identity(date)
+            visitStart = visit?.kind ?: WorshipKind.LITURGY
+        }
     }
     var chooserDateIso by rememberSaveable(church?.id) { mutableStateOf<String?>(null) }
     var editingSource by rememberSaveable(church?.id) { mutableStateOf(false) }
@@ -381,14 +391,20 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
         }
     }
     visitStart?.let { initial ->
-        VisitSheet(initial, visit, church?.shortName?.ifBlank { church.name }, onClose = { visitStart = null },
-            onFindChurch = { visitStart = null; onFindChurch() },
+        // A preview opened without a date stays an example. A cancelled or replaced
+        // occurrence loses its link even when the new service has the same name.
+        val displayed = visit?.takeIf { it.identity(date) == visitAnchor }
+        VisitSheet(initial, displayed, church?.shortName?.ifBlank { church.name }, onClose = ::closeVisit,
+            onFindChurch = { closeVisit(); onFindChurch() },
             onPublished = onOpenService?.let { openPublished ->
                 { service ->
-                    if (visit != null && latestVisit == visit && visit.service == service &&
-                        currentChurchId == church?.id && onSourceSearchInteraction() && latestVisit == visit) {
-                        visitStart = null
-                        openPublished(service)
+                    if (displayed != null && displayed.service == service && latestVisit == displayed &&
+                        visitAnchor == displayed.identity(date) && latestVisitOwner == owner &&
+                        onSourceSearchInteraction() && latestVisit == displayed) {
+                        if (displayed.confirmedAt(church, ownState, visitNow(), date, today)) {
+                            closeVisit()
+                            openPublished(service)
+                        } else visitAnchor = null
                     }
                 }
             })

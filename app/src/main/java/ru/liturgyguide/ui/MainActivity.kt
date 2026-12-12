@@ -1,6 +1,7 @@
 package ru.liturgyguide.ui
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -59,6 +60,27 @@ private class ListeningRoute(val origin: Screen, val draft: ArrivalDraft, val pr
     val churchId: String?, val generation: Int, val previousContext: ReadingContext?,
     val targetContext: ReadingContext, val speed: PlaybackSpeed)
 
+/** A wrong type in a single preference must not reset valid settings or rewrite the reading. */
+internal data class DisplayPreferences(val original: Boolean, val dark: Boolean, val textSize: Int) {
+    companion object {
+        fun read(preferences: SharedPreferences, systemDark: Boolean) = DisplayPreferences(
+            original = setting(false) { preferences.getBoolean("lyric_original", false) },
+            dark = setting(systemDark) { preferences.getBoolean("dark", systemDark) },
+            textSize = setting(0) { preferences.getInt("text_size", 0) }.coerceIn(0, 2)
+        )
+
+        private inline fun <T> setting(fallback: T, read: () -> T): T =
+            try { read() } catch (_: ClassCastException) { fallback }
+    }
+}
+
+/** Reuse the published rows across player ticks. Full wall time still governs expiry and local midnight. */
+@Composable
+internal fun rememberParishWithSchedule(base: Parish?, state: InternetScheduleState?, now: Instant): Parish? =
+    remember(base, state, now) {
+        if (base != null && state != null) base.withInternetSchedule(state, now) else base
+    }
+
 class MainActivity : ComponentActivity() {
     private val activityForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ActivityForegroundState() else null
     private val screenAwakeOwner by lazy { readerScreenAwakeOwner(window) }
@@ -104,12 +126,13 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     var hasReadingMetadata by remember { mutableStateOf(preferences.contains(ReadingContextStore.CONTEXT_KEY)) }
     var hasPlaybackSnapshot by remember { mutableStateOf(preferences.contains(ServicePlaybackStore.PLAYBACK_KEY)) }
     var playbackRevision by remember { mutableIntStateOf(0) }
-    var preferredOriginal by rememberSaveable { mutableStateOf(preferences.getBoolean("lyric_original", false)) }
+    val systemDark = isSystemInDarkTheme()
+    val display = remember(preferences, systemDark) { DisplayPreferences.read(preferences, systemDark) }
+    var preferredOriginal by rememberSaveable { mutableStateOf(display.original) }
     var savedChurches by remember { mutableStateOf(churchStore.records()) }
     var favoriteChurches by remember { mutableStateOf(churchStore.favorites()) }
-    val systemDark = isSystemInDarkTheme()
-    var dark by rememberSaveable { mutableStateOf(preferences.getBoolean("dark", systemDark)) }
-    var textSize by rememberSaveable { mutableIntStateOf(preferences.getInt("text_size", 0).coerceIn(0, 2)) }
+    var dark by rememberSaveable { mutableStateOf(display.dark) }
+    var textSize by rememberSaveable { mutableIntStateOf(display.textSize) }
     var selectedId by rememberSaveable { mutableStateOf(runCatching { preferences.getString("stage_id", null) }.getOrNull()) }
     var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
     var selectorOrigin by rememberSaveable { mutableStateOf(Screen.MAIN) }
@@ -181,7 +204,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         if (expireCallbacks) scheduleActionSurface.rotate()
     }
     DisposableEffect(automaticSourceController) { onDispose { automaticSourceController.revoke() } }
-    val church = baseChurch?.let { original -> internetSchedule?.let { original.withInternetSchedule(it, now) } ?: original }
+    val church = rememberParishWithSchedule(baseChurch, internetSchedule, now)
     val churches = remember(baseChurches, church) { baseChurches.map { if (it.id == church?.id) requireNotNull(church) else it } }
     // Display-only enrichment must not change the identity owning an in-flight website search.
     var contactCard by remember(baseChurch) { mutableStateOf<Parish?>(null) }
@@ -198,8 +221,6 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         personalReadings = personalStore.all()
         return true
     }
-    val contextEngine = remember(stages, clock) { if (stages.isEmpty()) null else ContextSuggestionEngine(stages, clock) }
-    val overview = church?.let { contextEngine?.overview(it, now, userStarts) } ?: ScheduleOverview()
     val lastBook = remember(screen, church?.id) { bookStore.last(church?.id) }
     val currentDate = now.atZone(ZoneId.of(church?.timezone ?: "Europe/Moscow")).toLocalDate()
     val invalidReadingMetadata = hasReadingMetadata && (readingContext == null || readingContext?.parishId != church?.id)
@@ -472,7 +493,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         return true
     }
     fun candidate(accepted: ReadingContext, stageId: String, query: String? = null,
-        approximate: Boolean = false, speed: PlaybackSpeed = PlaybackSpeed.NORMAL): ActiveServicePlayback? = runCatching {
+        speed: PlaybackSpeed = PlaybackSpeed.NORMAL): ActiveServicePlayback? = runCatching {
         val plan = player.reading?.takeIf { it.context == accepted }?.plan
             ?: ServicePlaybackPlan.build(stages, LocalDate.parse(accepted.serviceDate),
                 container.readings?.days?.firstOrNull { it.date == accepted.serviceDate })
@@ -485,7 +506,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                 state = engine.seekLine(state, track.id, track.lines[hit.lineIndex].id)
             }
         }
-        ActiveServicePlayback(plan, accepted, state, approximate)
+        ActiveServicePlayback(plan, accepted, state)
     }.getOrNull()
     // A generic open action resumes the same dated reading; only an explicitly
     // labelled restart replaces a different/legacy pending reading.
@@ -599,30 +620,6 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         arrivalRecoveryNotice = false
         arrivalDraft = draft
         navigate(destination)
-    }
-    fun openScheduledService(selected: ContextSuggestion) {
-        val parish = church ?: return
-        val engine = contextEngine ?: return
-        val actualNow = clock.instant()
-        now = actualNow
-        when (val result = ServiceEntryResolver(engine).resolve(selected, parish, actualNow, startStore.records())) {
-            ServiceEntryResult.Expired -> Toast.makeText(context,
-                "Время службы изменилось. Выберите актуальную карточку", Toast.LENGTH_LONG).show()
-            is ServiceEntryResult.Available -> {
-                val suggested = result.suggestion
-                if (suggested.estimatedGuideExhausted) {
-                    beginArrival(ArrivalDraft(parish.id, parish.shortName, ArrivalMode.NEW_SERVICE,
-                        ArrivalSource.MANUAL, pendingServiceContext = result.context), Screen.MANUAL)
-                    return
-                }
-                val stageId = suggested.approximateStageId?.takeIf { id -> stages.any { it.id == id } } ?: stages.first().id
-                val value = candidate(result.context, stageId,
-                    approximate = suggested.relation == ServiceRelation.InProgress && suggested.approximateStageId != null) ?: return
-                if (beginReading(value, resetBookmarks = true)) {
-                    arrivalDraft = null; navigate(Screen.SERVICE)
-                }
-            }
-        }
     }
     fun speedForContext(accepted: ReadingContext): PlaybackSpeed =
         player.reading?.takeIf { it.context == accepted }?.state?.speed
@@ -863,6 +860,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                 } else when (visibleScreen) {
                     Screen.MAIN -> TodayScreen(
                         church = church, now = now, internetSchedule = internetSchedule, sourceReviewParish = baseChurch,
+                        visitNow = clock::instant,
                         sourceSearchActive = visibleSourcePresentation?.searching, onSourceSearchDrawn = sourceSearchDrawn,
                         onSourceSearchInteraction = {
                             val valid = currentScheduleSearchOwner === scheduleSearchOwner && scheduleActionSurface.token === scheduleClickOwner
