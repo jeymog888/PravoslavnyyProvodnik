@@ -84,7 +84,7 @@ internal data class ReadingPrompt(
     val kind: WorshipKind, val evening: Boolean, val reason: String, val timeNote: String?, val morning: Boolean
 )
 
-private fun ReadingGuidance.prompt(date: LocalDate): ReadingPrompt? {
+internal fun ReadingGuidance.prompt(date: LocalDate): ReadingPrompt? {
     val first = options.firstOrNull()?.takeIf { it.hasBasis } ?: return null
     if (disputed || regular.isNotEmpty() || choice != null) return null
     val morning = first.kind == WorshipKind.LITURGY && (localTime?.hour ?: -1) in 4..11 &&
@@ -234,18 +234,47 @@ internal fun ReadingHint(
         Text("Точного расписания на ${date.format(readingDateFormat)} нет.", style = MaterialTheme.typography.bodyMedium)
         CorrectionButton(prefix, onCorrect, "Выбрать службу или время")
     } else if (onCorrect != null) {
-        Text("Помочь узнать службу?", style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() })
-        Text(if (guidance.disputed) "Расписание нужно уточнить. Можно подобрать текст по тому, что вы слышите."
-            else "Точного расписания нет. Можно узнать службу по словам молитвы или по тому, что происходит в храме.",
-            style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = onCorrect, shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("${prefix}_correct_service")) {
-            Text("Подобрать текст")
-        }
+        ReadingByObservation(prefix, onCorrect)
     } else {
         // The schedule already offers the live route. Keep the alternative chooser independent.
         Text("Тексты служб", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    }
+}
+
+/** When the service is unknown, the first route needs no vocabulary or microphone. */
+@Composable
+internal fun ReadingByObservation(
+    prefix: String, onCorrect: () -> Unit, onChoose: (() -> Unit)? = null, wide: Boolean = false
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Я уже в храме", style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() })
+        Text("Выберите, что видите или слышите.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    @Composable fun recognize(modifier: Modifier) {
+        Button(onClick = onCorrect, shape = MaterialTheme.shapes.small,
+            modifier = modifier.heightIn(min = 56.dp).testTag("${prefix}_correct_service")) {
+            Text("Подобрать текст")
+        }
+    }
+    @Composable fun catalogue(modifier: Modifier, choose: () -> Unit) {
+        TextButton(onClick = choose, shape = MaterialTheme.shapes.small,
+            modifier = modifier.heightIn(min = 48.dp).testTag("${prefix}_other_services")) {
+            Text("Открыть список служб")
+        }
+    }
+    if (wide && onChoose != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            recognize(Modifier.weight(1f))
+            catalogue(Modifier.weight(1f), onChoose)
+        }
+    } else {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            recognize(Modifier.fillMaxWidth())
+            if (onChoose != null) catalogue(Modifier.fillMaxWidth(), onChoose)
+        }
     }
 }
 

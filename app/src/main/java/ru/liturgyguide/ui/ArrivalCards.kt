@@ -202,7 +202,7 @@ internal fun scheduleEmptyDescription(state: InternetScheduleState?, hasWebsite:
     knownPartial: Boolean = false): String = when {
     state?.sourceNeedsVerification == true && state.loading -> "Проверяем, относится ли расписание к выбранному храму. Тексты службы уже можно читать"
     state?.loading == true -> "Проверяем сайт храма. Тексты службы уже можно читать"
-    state?.publicationRejected == true -> "Источник не подтверждает прежнее расписание. Обновите его и проверьте изменения"
+    state?.publicationRejected == true -> "Прежнее расписание больше не подтверждено. Перед поездкой свяжитесь с храмом."
     state?.sourceHasWithdrawals == true -> "В прежнем источнике есть отмены или изменения. Обновите его перед сменой сайта"
     state?.sourceNeedsVerification == true -> if (hasWebsite)
         "Пока не удалось подтвердить, что расписание относится к этому храму. Можно проверить на сайте или повторить поиск"
@@ -242,7 +242,7 @@ internal fun scheduleEmptyTitle(state: InternetScheduleState?, hasPublication: B
     knownPartial: Boolean = false): String = when {
     state?.sourceNeedsVerification == true && state.loading -> "Проверяем источник расписания"
     state?.loading == true -> "Ищем расписание"
-    state?.publicationRejected == true -> "Расписание требует уточнения"
+    state?.publicationRejected == true -> "Время служб нужно уточнить"
     state?.sourceHasWithdrawals == true -> "В расписании есть изменения"
     state?.sourceNeedsVerification == true -> "Нужно уточнить расписание"
     hasUnreviewedScheduleSources(state, church) -> "Найдены сайты для проверки"
@@ -305,8 +305,10 @@ internal fun visibleScheduleCheckReceipt(state: InternetScheduleState?, timezone
 
 @Composable
 internal fun ScheduleCheckReceipt(state: InternetScheduleState?, timezone: String, modifier: Modifier = Modifier, church: Parish? = null,
-    visibleService: ParishService? = null, now: Instant? = null) {
-    val receipt = visibleScheduleCheckReceipt(state, timezone, church, visibleService, now) ?: return
+    visibleService: ParishService? = null, now: Instant? = null, statusAlreadyShown: Boolean = false) {
+    val result = visibleScheduleCheckReceipt(state, timezone, church, visibleService, now) ?: return
+    // Keep the exact retry time. Only the rejection that already has a visible heading is redundant.
+    val receipt = if (statusAlreadyShown && state?.publicationRejected == true) result.substringAfter('\n') else result
     Text(receipt, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite })

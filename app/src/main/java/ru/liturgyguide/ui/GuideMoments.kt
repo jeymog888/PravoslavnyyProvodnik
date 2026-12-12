@@ -80,7 +80,7 @@ internal fun GuideMomentPages(initial: WorshipKind?, clue: ReadingClue? = null,
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("moment_sheet")
             .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            val title = if (temple) "Где что в храме" else kind?.title ?: "Путеводитель"
+            val title = if (temple) "Схема храма" else kind?.title ?: "Путеводитель"
             val separateTitle = LocalDensity.current.fontScale >= 1.35f
             @Composable fun label(modifier: Modifier) {
                 Text(title, modifier.semantics { heading() },
@@ -120,7 +120,7 @@ internal fun GuideMomentPages(initial: WorshipKind?, clue: ReadingClue? = null,
                         }
                     }
                 }
-                ArrivalAction("Где что в храме", Icons.Default.Church, { temple = true },
+                ArrivalAction("Схема храма", Icons.Default.Church, { temple = true },
                     Modifier.testTag("moment_temple"), subtitle = "Места и предметы на рисунках")
                 Text("Как проходит служба", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 choices(guideServices)

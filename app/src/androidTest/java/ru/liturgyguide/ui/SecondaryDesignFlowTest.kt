@@ -190,6 +190,11 @@ class SecondaryDesignFlowTest {
         await("book_load_error")
         compose.onNodeWithTag("book_load_error").assertTextContains("Нет связи", substring = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithTag("moment_explain").assertTextEquals("Кратко о ходе службы")
+        compose.onNodeWithTag("book_common_note")
+            .assertTextEquals("Для чтения есть основные молитвы. Тексты на выбранный день могут отличаться.")
+        compose.onNodeWithTag("book_open_common").assertTextEquals("Открыть общий порядок литургии")
+            .assertHeightIsAtLeast(48.dp).assertHasClickAction()
         captureReadingScreen("76-book-error")
         compose.onNodeWithTag("moment_explain").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithTag("moment_close").performScrollTo().performClick()
@@ -206,6 +211,15 @@ class SecondaryDesignFlowTest {
         val position = requireNotNull(store.last(null))
         compose.onNodeWithTag("book_calendar_date").assertIsDisplayed().assertTextEquals("13 ноября 2026")
         compose.onNodeWithTag("book_calendar_service_title").assertIsDisplayed().assertTextEquals(archive.title)
+        val entries = requireNotNull(archive.selectedEventTitle).split(" · ")
+        assertEquals(2, entries.size)
+        compose.onNodeWithTag("book_calendar_selected_event").assertTextEquals(*entries.toTypedArray())
+        val first = compose.onNodeWithTag("book_calendar_entry_0", useUnmergedTree = true)
+            .assertTextEquals(entries[0]).getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithTag("book_calendar_entry_1", useUnmergedTree = true)
+            .assertTextEquals(entries[1]).getUnclippedBoundsInRoot()
+        assertTrue(second.top > first.bottom)
+        compose.onNodeWithTag("book_calendar_terms").assertTextEquals("апп. — апостолы\nмч. — мученик")
         await("book_offline_complete")
         compose.onNodeWithTag("book_offline_state")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Доступен без сети"))
@@ -221,5 +235,16 @@ class SecondaryDesignFlowTest {
         assertEquals(position.blockId, returned.blockId)
         assertEquals(position.fraction, returned.fraction, .001f)
         assertEquals(listOf(key to false, key to true), requests)
+    }
+
+    @Test fun noCalendarExpansionIsInventedForUnfamiliarOrEmbeddedAbbreviations() {
+        val title = "Неизв. имя, примч. (II)"
+        val book = archive.copy(selectedEventTitle = title)
+        compose.setContent {
+            if (mounted.value) GuideTheme(false) { BookCalendarContent(book, onOpenUrl = {}) }
+        }
+        compose.onNodeWithTag("book_calendar_selected_event").assertTextEquals(title)
+        compose.onNodeWithTag("book_calendar_terms").assertDoesNotExist()
+        assertTrue(requests.isEmpty())
     }
 }

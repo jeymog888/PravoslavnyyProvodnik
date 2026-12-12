@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -403,12 +404,13 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
                                 when (item) {
                                     is ServiceBookItem.Stage -> {
                                         if (item.stage.order != reading.plan.stages.first().order) {
-                                            HorizontalDivider(Modifier.padding(top = 28.dp, bottom = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                                            // The list already supplies a 24 dp gap after the preceding line.
+                                            HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
                                         }
                                         Text(item.stage.section, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
                                         Spacer(Modifier.height(8.dp))
                                         Text(item.stage.name, Modifier.testTag("book_stage_${item.stageId}").semantics { heading() },
-                                            style = MaterialTheme.typography.headlineMedium)
+                                            style = MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading))
                                         if (reading.plan.tracksByStage.getValue(item.stageId).any { it.isExcerpt }) {
                                             Text("Некоторые тексты этой части приведены фрагментами",
                                                 Modifier.padding(top = 12.dp).testTag("book_scope_${item.stageId}"),

@@ -103,7 +103,7 @@ class ScheduleParserRevisionUiTest {
         assertTrue(scheduleEmptyDescription(failed, true, church).startsWith("Не удалось обновить"))
         assertTrue(requireNotNull(scheduleCheckReceipt(failed, church.timezone, church)).startsWith("Обновление не удалось\n"))
         for ((safe, title, receipt) in listOf(
-            Triple(old.copy(publicationRejected = true), "Расписание требует уточнения", "Расписание не подтверждено источником"),
+            Triple(old.copy(publicationRejected = true), "Время служб нужно уточнить", "Расписание не подтверждено источником"),
             Triple(old.copy(sourceHasWithdrawals = true), "В расписании есть изменения", "В источнике есть отмены или изменения"),
             Triple(old.copy(sourceNeedsVerification = true), "Нужно уточнить расписание", "Источник требует проверки"))) {
             assertEquals(title, scheduleEmptyTitle(safe, true, church))

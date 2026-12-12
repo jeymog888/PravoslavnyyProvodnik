@@ -206,6 +206,8 @@ class PersonalServiceTimeTest {
             }
         }
         compose.onNodeWithTag("personal_time_save").assertIsNotEnabled()
+        compose.onNodeWithTag("personal_time_close").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            .assertContentDescriptionEquals("Закрыть без сохранения")
         click("personal_date_tomorrow")
         compose.onNodeWithTag("personal_date_tomorrow").assertIsSelected().assertHeightIsAtLeast(48.dp)
         val field = compose.onNodeWithTag("personal_time_input").performScrollTo()
@@ -214,12 +216,16 @@ class PersonalServiceTimeTest {
         compose.onNodeWithTag("personal_time_error").assertExists()
         compose.onNodeWithTag("personal_time_save").assertIsNotEnabled()
         field.performScrollTo().performTextReplacement("930")
+        compose.onNodeWithText("Начало · 09:30").assertExists()
         field.performImeAction()
         field.assertTextContains("09:30")
+        compose.onNodeWithText("Начало · 09:30").assertDoesNotExist()
+        compose.onNodeWithTag("personal_time_zone").assertTextEquals("Местное время храма · UTC+03:00")
         compose.onNodeWithTag("personal_time_error").assertDoesNotExist()
         compose.runOnIdle { assertTrue(saved.isEmpty()) }
         compose.onNodeWithTag("personal_time_save").performScrollTo().assertIsEnabled().assertHeightIsAtLeast(48.dp)
         captureReadingScreen("78-personal-large")
+        compose.onNodeWithTag("personal_time_cancel").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         click("personal_time_save")
         compose.runOnIdle { assertEquals(listOf(UserServiceStart(parish.id, today.plusDays(1).toString(), "09:30")), saved) }
     }

@@ -100,9 +100,13 @@ private fun VisitArt() {
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     Box(Modifier.fillMaxWidth().aspectRatio(2.5f).background(MaterialTheme.colorScheme.primaryContainer)) {
-        picture?.let {
-            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-                alpha = if (dark) .65f else 1f)
+        val art = picture
+        if (art != null) {
+            Image(art, contentDescription = null, modifier = Modifier.fillMaxSize().testTag("visit_art_ready"),
+                contentScale = ContentScale.Crop, alpha = if (dark) .65f else 1f)
+        } else {
+            // Reserve the same space during decoding and provide an offline fallback.
+            VisitVignette(Modifier.size(80.dp).align(Alignment.Center))
         }
     }
 }
@@ -169,7 +173,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
         } else key(page, kind) {
             val label = when (page) {
                 VisitPage.CHOOSE -> "О какой службе узнать?"
-                VisitPage.PREPARE -> "Где что в храме"
+                VisitPage.PREPARE -> "Схема храма"
                 else -> if (book == null) "Пример службы" else "По расписанию храма"
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -188,7 +192,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                     VisitPage.INTRO -> {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.weight(1f)) {
                                 Surface(onClick = { page = VisitPage.CHOOSE }, shape = MaterialTheme.shapes.small,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     modifier = Modifier.testTag("visit_switch").heightIn(min = 48.dp)
@@ -202,15 +206,14 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                                 }
                             }
                             if (LocalDensity.current.fontScale < 1.3f && kind.title.length < 14)
-                                VisitVignette(Modifier.size(88.dp))
+                                VisitVignette(Modifier.size(68.dp))
                         }
                         if (book != null) {
                             if (onPublished != null) PublishedVisitLink(book, churchName) { openText(VisitPage.INTRO) }
                             else Text(listOfNotNull(book.caption(), churchName).joinToString(" · "),
                                 Modifier.testTag("visit_published"), style = MaterialTheme.typography.bodyMedium)
                         }
-                        ServiceText(reading.purpose, Modifier.testTag("visit_purpose"))
-                        Spacer(Modifier.height(2.dp))
+                        ServiceText(reading.purpose, Modifier.testTag("visit_purpose").padding(bottom = 6.dp))
                         Button(onClick = { page = VisitPage.WALK }, shape = MaterialTheme.shapes.small,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("visit_walk")) {
                             Text("Пройти по шагам")
@@ -221,7 +224,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                             .heightIn(min = 48.dp).testTag("visit_prepare")) {
                             Icon(Icons.Default.Church, null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Где что в храме")
+                            Text("Схема храма")
                         }
                     }
                     VisitPage.CHOOSE -> {

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -133,6 +134,32 @@ class TodayScreenTest {
         }
     }
 
+    @Test fun anUnconfirmedTimeOffersOneQuestionAndADatedListWithoutLosingYesterdaysBookmark() {
+        val rejected = InternetScheduleState(parish.id, InternetScheduleStatus.UNSUPPORTED,
+            checkedAt = now.toString(), publicationRejected = true)
+        val saved = BookReadingPosition(ServiceBookKey("2026-11-10"), "a".repeat(64), parish.id, "prayer-17", "gospel")
+        val resumed = mutableListOf<BookReadingPosition>()
+        val opened = mutableListOf<Request>()
+        launch(parish, schedule = { rejected }, lastBook = saved, onResumeBook = { resumed += it }, opened = opened)
+        compose.waitForIdle()
+        captureReadingScreen("81-unconfirmed")
+        scrollTo("today_correct_service").assertTextEquals("Подобрать текст").assertHeightIsAtLeast(56.dp)
+            .assert(hasAnyAncestor(hasTestTag("today_reading_card"))).performClick()
+        compose.onNodeWithText("Что вы видите или слышите?").assertIsDisplayed()
+        compose.onNodeWithTag("reading_help_close").performClick()
+        scrollTo("today_other_services").assertTextEquals("Открыть список служб")
+            .assert(hasAnyAncestor(hasTestTag("today_reading_card"))).performClick()
+        compose.onNodeWithTag("service_chooser_date").assertTextEquals("Тексты на 11 ноября 2026")
+        compose.onNodeWithTag("service_chooser_close").performClick()
+        scrollTo("today_schedule_empty").assertTextEquals("Время служб нужно уточнить")
+        scrollTo("today_schedule_checked").assertTextEquals("Попытка обновления: 11 ноября 2026, 13:00:00")
+        scrollTo("resume_book").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(saved), resumed)
+            assertEquals(emptyList<Request>(), opened)
+        }
+    }
+
     @Test fun emptyScheduleAndRefreshNeverBlockReadingOrOfferADuplicateRequest() {
         val state = mutableStateOf(InternetScheduleState(parish.id, InternetScheduleStatus.UNAVAILABLE))
         var refreshes = 0
@@ -150,7 +177,7 @@ class TodayScreenTest {
         // At 13:00 local time there is no basis for automatically suggesting a liturgy.
         scrollTo("today_correct_service").assertTextEquals("Подобрать текст").assertIsEnabled()
         compose.onNodeWithTag("start_guide").assertDoesNotExist()
-        scrollTo("today_other_services").assertTextEquals("Выбрать другой текст").assertIsEnabled().performClick()
+        scrollTo("today_other_services").assertTextEquals("Открыть список служб").assertIsEnabled().performClick()
         compose.onNodeWithTag("service_chooser_date").assertTextEquals("Тексты на 11 ноября 2026")
         compose.runOnIdle { assertEquals(emptyList<Request>(), opened) }
         choose(WorshipKind.LITURGY)

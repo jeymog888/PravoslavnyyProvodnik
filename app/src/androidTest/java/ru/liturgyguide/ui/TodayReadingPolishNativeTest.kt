@@ -112,6 +112,38 @@ class TodayReadingPolishNativeTest(private val dark: Boolean, width: Int, height
         capture("restored", report)
     }
 
+    @Test fun unconfirmedQuestionStaysUnderTheFingerUntilTheUserChangesDay() = evidence("today-question-$dark") { report ->
+        var state by mutableStateOf(InternetScheduleState(church.id, InternetScheduleStatus.UNSUPPORTED,
+            checkedAt = now.toString(), publicationRejected = true))
+        compose.setContent { GuideTheme(dark) {
+            val currentChurch = if (state.publication == null) church.copy(schedule = emptyList()) else church
+            TodayScreen(currentChurch, now, state, null, null, onFindChurch = {}, onChurchDetails = {},
+                onOpenBook = { _, _, _ -> fail("Asking a question must not start a book") },
+                onResumeBook = {}, onRefresh = {}, onResumeLegacy = null,
+                bottomBar = { GuideBottomBar("home", {}, {}, {}) }, onSetScheduleSource = {}, onOpenService = {})
+        } }
+        reveal("today_correct_service").assertHeightIsAtLeast(56.dp)
+        alignReadingCardWithViewport()
+        labelFits("today_correct_service", "Подобрать текст")
+        labelFits("today_other_services", "Открыть список служб")
+        val originalAction = bounds("today_correct_service")
+        val originalList = bounds("today_other_services")
+        compose.runOnIdle { state = ready }
+        compose.waitForIdle()
+        assertEquals(originalAction, bounds("today_correct_service"))
+        assertEquals(originalList, bounds("today_other_services"))
+        compose.onAllNodesWithTag("today_correct_service").assertCountEquals(1)
+        reveal("today_correct_service").performClick()
+        compose.onNodeWithText("Что вы видите или слышите?").assertIsDisplayed()
+        compose.onNodeWithTag("reading_help_close").performClick()
+        reveal("today_late_schedule").assertTextEquals("Ниже появилось расписание на 12 ноября.")
+        reveal("today_service_time").assertTextEquals("09:00")
+        reveal("today_day_tomorrow", searchBackwards = true).performClick()
+        reveal("today_service_date").assertTextEquals("13 ноября")
+        compose.onNodeWithTag("today_late_schedule").assertDoesNotExist()
+        report.put("questionStayedInPlace", true).put("listStayedInPlace", true)
+    }
+
     companion object {
         @JvmStatic @Parameterized.Parameters(name = "{0}-{1}x{2}-font{3}")
         fun profiles() = listOf(arrayOf<Any>(false, 411, 914, 1f), arrayOf<Any>(false, 320, 800, 2f), arrayOf<Any>(true, 320, 800, 2f))

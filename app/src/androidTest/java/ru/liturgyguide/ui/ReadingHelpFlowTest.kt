@@ -5,7 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
@@ -70,7 +72,7 @@ class ReadingHelpFlowTest {
                 onReadFromClue = { _, kind, _, clue -> opened = kind to clue })
         } }
         compose.waitForIdle()
-        captureReadingScreen("01-arrival")
+        compose.captureHome("01-arrival")
         main("guest_recognize").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("reading_help").assertIsDisplayed()
@@ -78,7 +80,13 @@ class ReadingHelpFlowTest {
         captureReadingScreen("02-guest")
         tap("clue_COMMUNION")
         compose.onNodeWithTag("reading_help_save").assertDoesNotExist()
+        compose.onNodeWithTag("reading_help_open").assertTextEquals("Открыть текст службы")
+        compose.onNodeWithTag("answer_moment").assertTextEquals("Что происходит и что дальше")
         captureReadingScreen("03-communion")
+        tap("answer_moment")
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Причащение")
+        tap("moment_close")
+        compose.runOnIdle { assertNull(opened) }
         tap("reading_help_open")
         compose.runOnIdle { assertEquals(WorshipKind.LITURGY to ReadingClue.COMMUNION, opened) }
     }
@@ -170,6 +178,13 @@ class ReadingHelpFlowTest {
         compose.onNodeWithTag("reading_help_known_time").performScrollTo().performTextInput("930")
         compose.waitForIdle()
         captureReadingScreen("06-known-time")
+        compose.onNodeWithTag("at_time_LITURGY").assertTextContains("«Благословенно Царство…», затем просят о мире")
+        compose.onNodeWithTag("at_time_HOUR3").assertTextContains("Читают «Услыши, Господи, правду мою…»")
+        compose.onNodeWithTag("at_time_MATINS").assertTextContains("Один человек читает шесть псалмов", substring = true)
+        tap("reading_help_time_reasons")
+        compose.onNodeWithTag("at_time_LITURGY").assertTextContains("На утренней литургии", substring = true)
+        tap("reading_help_time_reasons")
+        compose.runOnIdle { assertTrue(saved.value.isEmpty()); assertNull(opened) }
         tap("at_time_LITURGY")
         compose.runOnIdle { assertTrue(saved.value.isEmpty()) }
         tap("reading_help_save")
@@ -184,6 +199,41 @@ class ReadingHelpFlowTest {
         tap("reading_help_confirm_remove")
         main("today_reading_suggestion").assertTextEquals("Всенощное бдение")
         compose.runOnIdle { assertTrue(saved.value.isEmpty()); assertNull(opened) }
+    }
+
+    @Test fun aPublishedStartKeepsItsSourceBesideTheCueWithoutExpandingAnything() {
+        val service = ru.liturgyguide.model.ParishService(day.toString(), "09:30", "Литургия", "liturgy")
+        val local = church.copy(scheduleValidFrom = day.toString(), scheduleValidUntil = day.toString(),
+            schedule = listOf(service))
+        val now = Instant.parse("2026-12-12T06:00:00Z")
+        val guidance = readingGuidance(local, day, now, null, emptyList(), hasDatedEntries = true)
+        compose.setContent {
+            GuideTheme(false) {
+                ReadingHelpSheet(local, day, now, guidance, onDismiss = {}, onRead = { _, _ -> fail() },
+                    onReadFromClue = null, onSave = null, startWithTime = true)
+            }
+        }
+        compose.onNodeWithTag("reading_help_known_time").performTextInput("930")
+        compose.onNodeWithText("В расписании храма на 12.12.2026 эта служба указана в 09:30.").assertExists()
+        compose.onNodeWithTag("at_time_LITURGY").assertTextContains("«Благословенно Царство…», затем просят о мире")
+        compose.onNodeWithTag("at_time_HOUR3").assertDoesNotExist()
+        compose.onNodeWithTag("reading_help_time_reasons").assertDoesNotExist()
+    }
+
+    @Test fun tomorrowKeepsTheDateBasedAdviceInsteadOfAskingWhatIsHappeningNow() {
+        val tomorrow = day.plusDays(1)
+        val now = Instant.parse("2026-12-12T15:00:00Z")
+        val guidance = readingGuidance(church, tomorrow, now, null, emptyList(), hasDatedEntries = false)
+        compose.setContent {
+            GuideTheme(false) {
+                ReadingHelpSheet(church, tomorrow, now, guidance, onDismiss = {}, onRead = { _, _ -> fail() },
+                    onReadFromClue = null, onSave = null, startWithTime = true)
+            }
+        }
+        compose.onNodeWithTag("reading_help_known_time").performTextInput("930")
+        compose.onNodeWithTag("at_time_LITURGY").assertTextContains("Воскресным утром", substring = true)
+        compose.onNodeWithTag("reading_help_time_sights").assertDoesNotExist()
+        compose.onNodeWithTag("reading_help_manual").assertTextContains("Выбрать по названию")
     }
 
     @Test fun manualCorrectionRejectsInvalidTimeAndAllowsReadingWithoutSaving() {
@@ -284,6 +334,18 @@ class ReadingHelpFlowTest {
         compose.onNodeWithTag("at_time_LITURGY").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("reading_help_save").assertDoesNotExist()
         captureReadingScreen("77-guest-time-large")
+        for (text in listOf("Читают «Услыши, Господи, правду мою…»", "Не разбираю слов")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+            assertTextFitsLayout(layouts.single(), text)
+        }
+        compose.onNodeWithTag("reading_help_time_sights").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        tap("observed_COMMUNION")
+        tap("reading_help_retry")
+        tap("reading_help_return_time")
+        compose.onNodeWithTag("reading_help_known_time").performScrollTo().assertTextContains("09:30")
+        compose.runOnIdle { assertNull(opened) }
         tap("at_time_LITURGY")
         compose.runOnIdle { assertEquals(WorshipKind.LITURGY, opened?.first) }
     }

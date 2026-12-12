@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -128,6 +129,40 @@ class ChurchVisitFlowTest {
             assertEquals(4, opened.size)
             assertTrue(opened.first().startsWith("geo:"))
             assertEquals(listOf("tel:+74822000011", url + "contacts", url + "past"), opened.drop(1))
+            assertEquals(0, saved.get())
+        }
+    }
+
+    @Test fun disputedDayKeepsOneStatusTheExactAttemptAndWaysToCheck() {
+        val parish = base.copy(name = "Елисаветинский храм в Опалихе", shortName = "Елисаветинский храм",
+            city = "Красногорск, Опалиха", address = "Московская область, Красногорск, мкр. Опалиха, ул. Пушкина, 2")
+        selected.value = parish
+        start(schedule = InternetScheduleState(parish.id, InternetScheduleStatus.UNSUPPORTED, website = url,
+            sourceUrl = url, checkedAt = "2026-12-12T05:10:19Z", publicationRejected = true))
+        compose.onNodeWithText(parish.address).assertIsDisplayed()
+        compose.onNodeWithTag("church_schedule_empty").assertIsDisplayed().assertTextEquals("Время служб нужно уточнить")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithTag("refresh_schedule").assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
+            .assertTextEquals("Обновить")
+        compose.onNodeWithTag("church_clarify").assertIsDisplayed().assertTextEquals("Где узнать время")
+        compose.onNodeWithTag("church_recognize_now").assertIsDisplayed()
+        captureReadingScreen("85-church-disputed")
+        page("church_schedule_checked").assertTextEquals("Попытка обновления: 12 декабря 2026, 08:10:19")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNode(hasText("Расписание не подтверждено источником", substring = true) and
+            hasAnyAncestor(hasTestTag("church_schedule_card"))).assertDoesNotExist()
+        compose.onNodeWithTag("church_service_time").assertDoesNotExist()
+        page("church_clarify").performClick()
+        compose.onNodeWithTag("clarify_source").assertTextContains("Источник расписания")
+        compose.onNodeWithTag("clarify_website").assertDoesNotExist()
+        tap("clarify_phone")
+        tap("clarify_close")
+        page("church_recognize_now").performClick()
+        compose.onNodeWithTag("reading_help").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(listOf("tel:+74822000011"), opened)
+            assertEquals(0, calls.get())
             assertEquals(0, saved.get())
         }
     }

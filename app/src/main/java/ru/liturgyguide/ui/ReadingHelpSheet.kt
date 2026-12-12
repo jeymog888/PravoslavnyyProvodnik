@@ -21,7 +21,7 @@ import ru.liturgyguide.model.WorshipKind
 import ru.liturgyguide.service.*
 import java.time.*
 
-private enum class HelpPage { QUESTION, OBSERVE, ANSWER, UNSURE, BY_CLOCK, TIME, NAMES, EDIT, REMOVE }
+private enum class HelpPage { QUESTION, OBSERVE, ANSWER, UNSURE, BY_CLOCK, TIME, SIGHTS, NAMES, EDIT, REMOVE }
 
 private data class HelpDraft(
     val kind: WorshipKind, val start: String, val eveningMatins: Boolean, val enteredHere: Boolean
@@ -44,6 +44,7 @@ internal fun ReadingHelpSheet(
         else -> HelpPage.QUESTION
     })) }
     val page = trail.last()
+    val inTimeHints = HelpPage.SIGHTS in trail
     var scenes by rememberSaveable { mutableStateOf(listOf(TempleScene.START)) }
     val scene = scenes.last()
     val chalice = scene == TempleScene.CUP || scene == TempleScene.WAIT_CUP
@@ -52,6 +53,7 @@ internal fun ReadingHelpSheet(
     var otherWords by rememberSaveable { mutableStateOf(false) }
     val wordsScroll = rememberScrollState()
     val scenesScroll = rememberScrollState()
+    val timeScroll = rememberScrollState()
     var clue by rememberSaveable { mutableStateOf<ReadingClue?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf(existing?.kind ?: WorshipKind.LITURGY) }
@@ -127,7 +129,8 @@ internal fun ReadingHelpSheet(
     }
     fun choose(item: WorshipKind, evening: Boolean? = null) {
         val changingDraft = page == HelpPage.NAMES && trail.getOrNull(trail.lastIndex - 1) == HelpPage.EDIT
-        val fromTime = !changingDraft && HelpPage.TIME in trail
+        // A live observation may point to a different service from the one being looked up.
+        val fromTime = !changingDraft && !inTimeHints && HelpPage.TIME in trail
         if (changingDraft && item == kind) { back(); return }
         val knownEvening = evening ?: knownTime?.takeIf { fromTime }?.let { it.hour >= 12 }
         if (!canSave && (item != WorshipKind.MATINS || knownEvening != null)) {
@@ -179,6 +182,7 @@ internal fun ReadingHelpSheet(
         }
         HelpPage.BY_CLOCK -> "Что подходит по времени?"
         HelpPage.TIME -> "Во сколько начало?"
+        HelpPage.SIGHTS -> "Что вы видите?"
         HelpPage.NAMES -> "Выберите службу"
         HelpPage.EDIT -> if (canSave) "Мой выбор" else "Когда служат утреню?"
         HelpPage.REMOVE -> "Убрать мой выбор?"
@@ -194,6 +198,7 @@ internal fun ReadingHelpSheet(
         androidx.activity.compose.BackHandler(enabled = trail.size > 1 || expanded, onBack = ::previous)
         key(page, scene, expanded) {
             val scroll = when {
+                page == HelpPage.TIME -> timeScroll
                 page != HelpPage.QUESTION -> rememberScrollState()
                 expanded -> wordsScroll
                 else -> scenesScroll
@@ -248,8 +253,10 @@ internal fun ReadingHelpSheet(
                             } else Text(if (scene == TempleScene.READER) "Не разбираю слов" else "Не знаю. На что обратить внимание?")
                         }
                     }
-                    HelpPage.UNSURE -> {
-                        val compare = when (scene) {
+                    HelpPage.SIGHTS, HelpPage.UNSURE -> {
+                        // The clock may itself have been reached through a specific scene.
+                        // Start with all sights here, preserving that earlier branch for Back.
+                        val compare = if (page == HelpPage.SIGHTS) emptyList() else when (scene) {
                             TempleScene.CUP, TempleScene.WAIT_CUP -> listOf(ReadingClue.GREAT_ENTRANCE, ReadingClue.COMMUNION)
                             TempleScene.GOSPEL_BOOK -> listOf(ReadingClue.GOSPEL, ReadingClue.MATINS_GOSPEL)
                             TempleScene.PRAYER -> listOf(ReadingClue.LORDS_PRAYER, ReadingClue.VESPERS_PRAYER)
@@ -286,11 +293,16 @@ internal fun ReadingHelpSheet(
                             Text("Слова разбирать необязательно. Можно немного понаблюдать.",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                             val observations = sights.map { TempleObservations.withoutWords(it.clue, it.title) }
-                                .filterNot { it.next != null && it.next in scenes }
+                                .filterNot { page != HelpPage.SIGHTS && it.next != null && it.next in scenes }
                             ObservationRows(observations, ::observe, showIcons = true)
                         }
-                        TextButton(onClick = { go(HelpPage.BY_CLOCK) }, modifier = Modifier.fillMaxWidth()
-                            .heightIn(min = 48.dp).testTag("reading_help_clock")) { Text("Подсказать по времени") }
+                        if (page == HelpPage.SIGHTS) {
+                            TextButton(onClick = ::back, modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp).testTag("reading_help_return_time")) { Text("Вернуться ко времени") }
+                        } else if (!inTimeHints) {
+                            TextButton(onClick = { go(HelpPage.BY_CLOCK) }, modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp).testTag("reading_help_clock")) { Text("Подсказать по времени") }
+                        }
                     }
                     HelpPage.BY_CLOCK -> {
                         val supported = signals.filter { it.hasBasis && !guidance.disputed }
@@ -336,9 +348,9 @@ internal fun ReadingHelpSheet(
                             Button(onClick = { open(first.kind, isEveningMatins(first, date), answer) },
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("reading_help_open")) {
-                                Text(readingLabel(first.kind))
+                                Text("Открыть текст службы")
                             }
-                            GuideMomentAction(first.kind, answer, "answer_moment", label = "Как узнать этот момент")
+                            GuideMomentAction(first.kind, answer, "answer_moment", label = "Что происходит и что дальше")
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             if (canSave) OutlinedButton(
                                 onClick = { choose(first.kind, isEveningMatins(first, date)) },
@@ -346,7 +358,7 @@ internal fun ReadingHelpSheet(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("reading_help_remember")
                             ) { Text("Запомнить для себя") }
                         }
-                        RetryAnswer(::questions)
+                        RetryAnswer(if (inTimeHints) ::back else ::questions)
                     }
                     HelpPage.TIME -> {
                         val localIssue = if (church != null && knownTime != null &&
@@ -356,18 +368,18 @@ internal fun ReadingHelpSheet(
                             localIssue = localIssue)
                         if (knownTime != null && localIssue == null) {
                             val supported = options.filter { it.hasBasis }
-                            Text(if (supported.isEmpty()) "По времени сложно определить службу."
-                                else "Возможные службы", style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                            ServiceOptions(supported.map { option ->
-                                ServiceOption(option.kind.title, option.reason, "at_time_${option.kind.name}")
-                            }) { index ->
-                                val option = supported[index]
+                            TimeSuggestions(supported, today) { option ->
                                 choose(option.kind, isEveningMatins(option, date))
                             }
                         }
-                        TextButton(onClick = { go(HelpPage.NAMES) }, modifier = Modifier.fillMaxWidth()
-                            .testTag("reading_help_manual")) { Text("Выбрать по названию") }
+                        FlowActions {
+                            if (today) TextButton(onClick = { go(HelpPage.SIGHTS) }, modifier = Modifier
+                                .heightIn(min = 48.dp).testTag("reading_help_time_sights")) { Text("Не разбираю слов") }
+                            TextButton(onClick = { go(HelpPage.NAMES) }, modifier = Modifier
+                                .heightIn(min = 48.dp).testTag("reading_help_manual")) {
+                                Text(if (today) "Знаю название" else "Выбрать по названию")
+                            }
+                        }
                     }
                     HelpPage.NAMES -> ServiceNames(kind.takeIf { trail.getOrNull(trail.lastIndex - 1) == HelpPage.EDIT }) { choose(it) }
                     HelpPage.EDIT -> {
@@ -554,6 +566,50 @@ private fun KnownDetails(byTime: () -> Unit, byName: () -> Unit) {
         OutlinedButton(onClick = byName, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier.heightIn(min = 48.dp).testTag("reading_help_manual")) { Text("Знаю название") }
     }
+}
+
+private fun timeCue(kind: WorshipKind): String = when (kind) {
+    WorshipKind.LITURGY -> ReadingClue.OPENING.label
+    WorshipKind.VIGIL -> "После вечернего пения один человек долго читает в тишине"
+    WorshipKind.VESPERS -> ReadingClue.QUIET_LIGHT.label
+    WorshipKind.MATINS -> "Становится тише. Один человек читает шесть псалмов подряд"
+    WorshipKind.HOUR1, WorshipKind.HOUR3, WorshipKind.HOUR6, WorshipKind.HOUR9 ->
+        "Читают ${ServiceMoments.hourOpening(kind)}"
+}
+
+@Composable
+private fun TimeSuggestions(options: List<ReadingSuggestion>, today: Boolean, select: (ReadingSuggestion) -> Unit) {
+    val heading = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (options.isEmpty()) {
+        Text("По времени сложно определить службу.", style = MaterialTheme.typography.titleMedium, modifier = heading)
+        return
+    }
+    // Keep an exact parish match visible. Only comparison lists need progressive disclosure.
+    val commonReason = options.map { it.reason }.distinct().singleOrNull()
+    var showReasons by rememberSaveable { mutableStateOf(false) }
+    if (today && commonReason == null) {
+        TextButton(onClick = { showReasons = !showReasons },
+            contentPadding = PaddingValues(vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("reading_help_time_reasons").then(heading)
+                .semantics {
+                    stateDescription = if (showReasons) "Развёрнуто" else "Свёрнуто"
+                    onClick(label = if (showReasons) "Скрыть причины" else "Почему эти варианты?", action = null)
+                }) {
+            Text("Возможные службы", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+            Icon(if (showReasons) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+        }
+    } else {
+        Text("Возможные службы", style = MaterialTheme.typography.titleMedium, modifier = heading)
+    }
+    if (today && commonReason != null) Text(commonReason, style = MaterialTheme.typography.bodyMedium)
+    ServiceOptions(options.map { option ->
+        val detail = when {
+            !today -> option.reason
+            showReasons && commonReason == null -> "${timeCue(option.kind)}\n${option.reason}"
+            else -> timeCue(option.kind)
+        }
+        ServiceOption(option.kind.title, detail, "at_time_${option.kind.name}")
+    }) { select(options[it]) }
 }
 
 @Composable

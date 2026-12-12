@@ -146,7 +146,7 @@ class ScheduleCandidatePresentationTest {
         val input = state(row())
         val rejected = input.copy(publicationRejected = true, sourceNeedsVerification = true)
         assertTrue(requireNotNull(scheduleCheckReceipt(rejected, church.timezone)).startsWith("Расписание не подтверждено источником"))
-        assertEquals("Расписание требует уточнения", scheduleEmptyTitle(rejected, false))
+        assertEquals("Время служб нужно уточнить", scheduleEmptyTitle(rejected, false))
         val withdrawn = input.copy(sourceHasWithdrawals = true)
         assertTrue(requireNotNull(scheduleCheckReceipt(withdrawn, church.timezone)).startsWith("В источнике есть отмены или изменения"))
         assertTrue(scheduleEmptyDescription(withdrawn).contains("Обновите его перед сменой сайта"))

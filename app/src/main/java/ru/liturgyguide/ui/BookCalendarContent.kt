@@ -29,6 +29,38 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+// Read the source as written. Only explain whole, known abbreviations in a separate note.
+private val calendarTerms = mapOf(
+    "ап." to "апостол", "апп." to "апостолы", "свт." to "святитель",
+    "мч." to "мученик", "мц." to "мученица", "прп." to "преподобный",
+    "сщмч." to "священномученик", "вмч." to "великомученик"
+)
+
+private val calendarWord = Regex("""(?:^|\s)([а-яёА-ЯЁ]+\.)(?=\s|$)""")
+
+@Composable
+private fun CalendarEvents(title: String) {
+    // The parser joins the main and second entries with a spaced middle dot.
+    // Commas, initials and alternative spellings belong to the quoted entry.
+    val entries = remember(title) { title.split(" · ") }
+    val terms = remember(title) {
+        calendarWord.findAll(title).map { it.groupValues[1].lowercase() }.distinct()
+            .mapNotNull { term -> calendarTerms[term]?.let { "$term — $it" } }.toList()
+    }
+    Column(Modifier.fillMaxWidth().testTag("book_calendar_selected_event").semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        entries.forEachIndexed { index, entry ->
+            Text(entry, style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.testTag("book_calendar_entry_$index"))
+        }
+    }
+    if (terms.isNotEmpty()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .2f))
+        Text(terms.joinToString("\n"), style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("book_calendar_terms"))
+    }
+}
+
 /** Kept outside the prayer stream: a commemoration is not an extra part of this service. */
 @Composable
 internal fun BookCalendarContent(book: ServiceBook, onOpenUrl: (String) -> Unit,
@@ -63,7 +95,7 @@ internal fun BookCalendarContent(book: ServiceBook, onOpenUrl: (String) -> Unit,
                         book.selectedEventTitle?.takeIf(String::isNotBlank)?.let {
                             HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .2f))
                             Text("Праздники и святые в тексте", style = MaterialTheme.typography.labelMedium)
-                            Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("book_calendar_selected_event"))
+                            CalendarEvents(it)
                         }
                     }
                 }

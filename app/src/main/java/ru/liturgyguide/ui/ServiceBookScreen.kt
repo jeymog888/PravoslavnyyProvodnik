@@ -713,9 +713,31 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                     }
                 }
                 if (result != null) {
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-                        GuideMomentAction(requested.worship, readingClue,
-                            label = if (readingClue == null) "Как проходит служба · без сети" else "Что это значит · без сети")
+                    if (acceptedRecovery == null) {
+                        Button(onClick = { result = null; retry++ },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("book_load_retry")) {
+                            Text("Попробовать еще раз")
+                        }
+                    }
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
+                        Column(Modifier.fillMaxWidth().padding(GuideMetrics.pageInset),
+                            verticalArrangement = Arrangement.spacedBy(GuideMetrics.rowGap)) {
+                            Text("Доступно без интернета", style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() })
+                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
+                                GuideMomentAction(requested.worship, readingClue,
+                                    label = if (readingClue == null) "Кратко о ходе службы" else "Что значит этот момент")
+                            }
+                            if (acceptedRecovery == null && requested.worship == WorshipKind.LITURGY) {
+                                Text("Для чтения есть основные молитвы. Тексты на выбранный день могут отличаться.",
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("book_common_note"))
+                                OutlinedButton(onClick = onOpenCommonLiturgy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("book_open_common")) {
+                                    Text("Открыть общий порядок литургии")
+                                }
+                            }
+                        }
                     }
                     if (journey?.isHoursLiturgyTexts == true) BookJourneyParts(journey, requested,
                         { selectPart(it, savedCurrentPart = false) }, "book_failed_parts", refreshing)
@@ -751,10 +773,6 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                             modifier = Modifier.testTag("book_accepted_recovery_warning").semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 } else if (result != null) {
-                    Button(onClick = { result = null; retry++ },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("book_load_retry")) {
-                        Text("Попробовать еще раз")
-                    }
                     recovery?.let { saved ->
                         Text("На телефоне есть текст этой службы с прежним вариантом храма", style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.testTag("book_previous_variant_notice"))
@@ -763,8 +781,6 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                             Text("Открыть сохраненный текст")
                         }
                     }
-                    if (requested.worship == WorshipKind.LITURGY) OutlinedButton(onClick = onOpenCommonLiturgy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Открыть общий порядок литургии") }
                 }
                 journey?.let { BookJourneyDescription(it, requested) }
                 if (ownedRoute?.sourceReturn != null) {

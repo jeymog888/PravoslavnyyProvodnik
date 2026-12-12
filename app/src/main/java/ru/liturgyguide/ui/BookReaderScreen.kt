@@ -1066,6 +1066,9 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     val compactIntro = density.fontScale >= 1.5f || shortViewport
     val toolbarMode = compactIntro
     val expandedCompactToolbar = density.fontScale >= 1.5f && !shortViewport
+    // Reserve the same two-line title and controls before, during and after playback.
+    // Tighten their spacing in small large-type windows, never the prayer or touch targets.
+    val denseToolbar = expandedCompactToolbar && compactPlayback && density.fontScale > 1.5f
     val compactLabels = shortViewport || density.fontScale > 1.5f ||
         (maxWidth < 360.dp && density.fontScale > 1.1f)
     Scaffold(containerColor = MaterialTheme.colorScheme.surface,
@@ -1102,7 +1105,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                                     "${book.key.worship.title} · ${journey.parts.indexOf(book.key) + 1} из ${journey.parts.size}"
                                 else -> book.key.worship.title
                             },
-                            short = shortViewport, modifier = Modifier.weight(1f),
+                            short = shortViewport, dense = denseToolbar, modifier = Modifier.weight(1f),
                             onClick = { playing = false; sheet = "order" })
                         if (toolbarMode && !expandedCompactToolbar) BookModePicker(mode, { currentEvents.changeMode(it) }, onOpen = {
                             playing = false; meaningFocusReturnRequested = false
@@ -1111,11 +1114,12 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                         if (!expandedCompactToolbar) BookReaderSettingsButton(onAcceptUpdate != null,
                             onClick = { currentEvents.openOptions() })
                     }
-                    if (expandedCompactToolbar) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                    if (expandedCompactToolbar) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                        .padding(top = if (denseToolbar) 4.dp else 12.dp, bottom = if (denseToolbar) 4.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         BookModePicker(mode, { currentEvents.changeMode(it) }, onOpen = {
                             playing = false; meaningFocusReturnRequested = false
-                        }, compact = true, meaningIconOnly = true, modifier = Modifier.weight(1f),
+                        }, compact = true, meaningIconOnly = true, modifier = Modifier.weight(1f), dense = denseToolbar,
                             meaningEnabled = !positioning && !targetUnresolved && !meaningOpening, meaningFocus = meaningFocus)
                         BookReaderSettingsButton(onAcceptUpdate != null,
                             onClick = { currentEvents.openOptions() })
@@ -1669,18 +1673,18 @@ internal fun bookPartAction(kind: WorshipKind): String = when (kind) {
 /** Keep the same reading viewport while one- and two-line section names alternate.
  * In a very short window the chapter number corresponds to the order sheet. */
 @Composable
-private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: String?, short: Boolean,
+private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: String?, short: Boolean, dense: Boolean,
     modifier: Modifier, onClick: () -> Unit) {
-    val titleStyle = MaterialTheme.typography.titleSmall
+    val titleStyle = if (dense) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall
     val captionStyle = MaterialTheme.typography.labelSmall
     val density = LocalDensity.current
     val minimum = with(density) {
         if (short) 48.dp else titleStyle.lineHeight.toDp() * 2 +
-            (if (subtitle != null) captionStyle.lineHeight.toDp() else 0.dp) + 10.dp
+            (if (subtitle != null) captionStyle.lineHeight.toDp() else 0.dp) + (if (dense) 4.dp else 10.dp)
     }
     TextButton(onClick = onClick, modifier = modifier.heightIn(min = minimum).testTag("book_order"),
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = if (short) 4.dp else 8.dp, vertical = 4.dp)) {
+        contentPadding = PaddingValues(horizontal = if (short) 4.dp else 8.dp, vertical = if (dense) 2.dp else 4.dp)) {
         if (short) {
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val measurer = rememberTextMeasurer()
@@ -1719,7 +1723,8 @@ private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: Strin
 @Composable
 internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -> Unit, onOpen: () -> Unit,
     compact: Boolean = false, iconOnly: Boolean = false, meaningEnabled: Boolean = true,
-    meaningFocus: FocusRequester? = null, meaningIconOnly: Boolean = iconOnly, modifier: Modifier = Modifier) {
+    meaningFocus: FocusRequester? = null, meaningIconOnly: Boolean = iconOnly, modifier: Modifier = Modifier,
+    dense: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -1757,7 +1762,7 @@ internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -
                 if (iconOnly) IconButton(onClick = { onOpen(); expanded = true }, modifier = Modifier.size(48.dp).testTag("book_mode_menu")) {
                     Icon(Icons.Default.Translate, "Язык текста: ${mode.title}")
                 } else OutlinedButton(onClick = { onOpen(); expanded = true },
-                    contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = if (dense) 4.dp else 12.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("book_mode_menu")
                         .semantics { contentDescription = "Язык текста: ${mode.title}" }) {
                     Text(mode.title, style = style, modifier = Modifier.testTag("book_mode_menu_label"))
@@ -2246,181 +2251,198 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
             onBack = { showingSights = false }, onSelect = onSelectLocated)
         return
     }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp).imePadding().testTag("book_search_sheet")
-        .semantics {
-            paneTitle = "Поиск в книге"
-            stateDescription = if (searching) "Ищу в тексте службы" else "Поиск готов"
-        }, contentPadding = PaddingValues(horizontal = GuideMetrics.pageInset, vertical = 12.dp),
-        state = searchList, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().focusable().testTag("book_search_header"), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("Найти место", Modifier.weight(1f).testTag("book_search_title").semantics { heading() },
-                    style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
-                        else MaterialTheme.typography.headlineSmall)
-                if (!fullSpeechPanel) TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                    tooltip = { PlainTooltip { Text("Микрофон") } }, state = rememberTooltipState()) {
-                    FilledTonalIconButton(onClick = { microphoneAction() },
-                        modifier = Modifier.size(48.dp).testTag("book_search_microphone")) {
-                        Icon(Icons.Default.Mic, if (speechState.status == SpeechStatus.UNAVAILABLE)
-                            "Найти по микрофону. Распознавание недоступно" else "Найти по микрофону")
-                    }
-                }
-                if (onDismiss != null) IconButton(onClick = onDismiss,
-                    modifier = Modifier.size(48.dp).testTag("book_search_close")) {
-                    Icon(Icons.Default.Close, "Закрыть поиск")
+    // The field stays at index zero for focus restoration. Keep Close outside the
+    // scrolling area so it never covers a result, including with the keyboard open.
+    val pastInput by remember(searchList) { derivedStateOf { searchList.firstVisibleItemIndex > 0 } }
+    // Typed matches carry their own language. Only label the verified opening phrases together.
+    val originalWords = pastInput && showShortcuts && !shortcuts.isNullOrEmpty() &&
+        shortcuts.orEmpty().all { it.location.hit.mode == BookReadingMode.ORIGINAL }
+    Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = GuideMetrics.pageInset).focusable().testTag("book_search_header"), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val largeText = LocalDensity.current.fontScale >= 1.5f
+            val title = when {
+                originalWords && largeText -> "Оригинал"
+                originalWords -> "Слова в оригинале"
+                largeText && onDismiss != null -> "Поиск"
+                else -> "Найти место"
+            }
+            Text(title, Modifier.weight(1f).testTag("book_search_title").semantics { heading() },
+                style = when {
+                    originalWords -> MaterialTheme.typography.titleSmall
+                    largeText -> MaterialTheme.typography.titleMedium
+                    else -> MaterialTheme.typography.headlineSmall
+                })
+            if (!fullSpeechPanel) TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text("Микрофон") } }, state = rememberTooltipState()) {
+                FilledTonalIconButton(onClick = { microphoneAction() },
+                    modifier = Modifier.size(48.dp).testTag("book_search_microphone")) {
+                    Icon(Icons.Default.Mic, if (speechState.status == SpeechStatus.UNAVAILABLE)
+                        "Найти по микрофону. Распознавание недоступно" else "Найти по микрофону")
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(query, { changeQuery(it) },
-                label = { Text("Слова из службы", modifier = Modifier.testTag("book_search_query_label")) },
-                trailingIcon = if (query.isNotEmpty() && !speechState.isActive && pendingPermission == null) ({
-                    IconButton(onClick = { changeQuery(""); queryFocus.requestFocus(); keyboard?.show() },
-                        modifier = Modifier.size(48.dp).testTag("book_search_clear")) {
-                        Icon(Icons.Default.Close, "Очистить поиск")
-                    }
-                }) else null,
-                shape = MaterialTheme.shapes.medium,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { revokeAutofocus(); keyboard?.hide() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(queryFocus).onGloballyPositioned {
-                    queryPlaced = it.isAttached && it.size.width > 0 && it.size.height > 0
-                }.testTag("book_search_query"), singleLine = true,
-                enabled = !speechState.isActive && pendingPermission == null)
-            Spacer(Modifier.height(12.dp))
-            Text((if (corpus.books.size == 1) "Текст: " else "Тексты: ") + corpus.books.joinToString(" · ") { it.key.worship.title },
-                modifier = Modifier.testTag("book_search_scope"), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (offerSights && sights.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                FilledTonalButton(onClick = {
-                    revokeAutofocus()
-                    focus.clearFocus()
-                    keyboard?.hide()
-                    showingSights = true
-                }, enabled = !selecting, shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_find_sights")) {
-                    Icon(Icons.Default.Explore, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("По тому, что вижу")
-                }
+            if (onDismiss != null) IconButton(onClick = onDismiss,
+                modifier = Modifier.size(48.dp).testTag("book_search_close")) {
+                Icon(Icons.Default.Close, "Закрыть поиск")
             }
         }
-        if (fullSpeechPanel) item {
-            BookSpeechPanel(speechState, pendingPermission != null, permissionMessage,
-                onListen = { microphoneAction() },
-                onFinish = guide::finishListening, onCancel = request::stop,
-                onTypeInstead = { typeInstead() },
-                onTryWithoutSupport = { listen(true) })
-        }
-        if (corpusLoading) item {
-            Text("Проверяем тексты остальных частей. Совпадения в открытой книге уже доступны",
-                modifier = Modifier.testTag("book_search_corpus_loading"), style = MaterialTheme.typography.bodyMedium)
-        }
-        corpus.error?.let { message -> item {
-            Text(message, modifier = Modifier.testTag("book_search_corpus_error"), color = MaterialTheme.colorScheme.error)
-        } }
-        if (corpus.warnings.isNotEmpty()) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("book_search_sheet")
+            .semantics {
+                paneTitle = "Поиск в книге"
+                stateDescription = if (searching) "Ищу в тексте службы" else "Поиск готов"
+            }, contentPadding = PaddingValues(horizontal = GuideMetrics.pageInset, vertical = 12.dp),
+            state = searchList, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Есть тексты, требующие сверки", modifier = Modifier.weight(1f).testTag("book_search_corpus_review_summary"),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { warningsExpanded = !warningsExpanded },
-                        modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("book_search_corpus_review_toggle")
-                            .semantics { stateDescription = if (warningsExpanded) "Подробности открыты" else "Подробности скрыты" }) {
-                        Text(if (warningsExpanded) "Свернуть" else "Подробнее",
-                            modifier = Modifier.testTag("book_search_corpus_review_toggle_label"))
-                    }
-                }
-            }
-            if (warningsExpanded) items(corpus.warnings) { message ->
-                Text(message, modifier = Modifier.testTag("book_search_corpus_warning"),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        selectionError?.let { message -> item {
-            Text(message, modifier = Modifier.testTag("book_search_selection_error"), color = MaterialTheme.colorScheme.error)
-        } }
-        if (!speechState.isActive && pendingPermission == null) {
-            if (searching) item {
-                Text("Ищу в тексте службы", modifier = Modifier.testTag("book_search_progress"),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (!searching && query.trim().length >= 2 && hits.isEmpty()) item {
-                Text(if (corpusLoading || corpus.error != null || corpus.books.size == 1)
-                    "Совпадений в открытой книге нет. Исправьте услышанные слова или попробуйте другую короткую фразу"
-                    else if (corpus.books.size == 2) "Совпадений в обеих книгах нет. Исправьте услышанные слова или попробуйте другую короткую фразу"
-                    else "Совпадений в выбранных текстах нет. Исправьте услышанные слова или попробуйте другую короткую фразу",
-                    modifier = Modifier.testTag("book_search_empty").semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium)
-                if (otherPart != null && corpusLoader == null) {
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = onOpenOtherPart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("book_search_other_part")) {
-                        Text(if (otherPart == WorshipKind.MATINS) "Открыть утреню" else "Открыть вечерню")
-                    }
-                }
-            }
-            if (showShortcuts) {
-                item {
-                    if (shortcuts.isNullOrEmpty()) Text("Введите два-три слова, которые сейчас слышите. Можно без ударений.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    else Text("Узнаёте эти слова?", style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() }.testTag("book_shortcuts_title"))
-                }
-                items(shortcuts.orEmpty(), key = { "shortcut:${it.location.identity}" }) { shortcut ->
-                    BookWordShortcutRow(shortcut, !selecting) {
-                        revokeAutofocus()
-                        keyboard?.hide()
-                        onSelectLocated(shortcut.location)
-                    }
-                }
-            }
-            if (!searching && query.trim().length == 1) item {
-                Text("Введите ещё одну букву для поиска.", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_search_hint"))
-            }
-            if (!searching && hits.size > 1) item {
-                Text("Совпадений: ${hits.size}", modifier = Modifier.testTag("book_search_count")
-                    .semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall,
+                OutlinedTextField(query, { changeQuery(it) },
+                    label = { Text("Слова из службы", modifier = Modifier.testTag("book_search_query_label")) },
+                    trailingIcon = if (query.isNotEmpty() && !speechState.isActive && pendingPermission == null) ({
+                        IconButton(onClick = { changeQuery(""); queryFocus.requestFocus(); keyboard?.show() },
+                            modifier = Modifier.size(48.dp).testTag("book_search_clear")) {
+                            Icon(Icons.Default.Close, "Очистить поиск")
+                        }
+                    }) else null,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { revokeAutofocus(); keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(queryFocus).onGloballyPositioned {
+                        queryPlaced = it.isAttached && it.size.width > 0 && it.size.height > 0
+                    }.testTag("book_search_query"), singleLine = true,
+                    enabled = !speechState.isActive && pendingPermission == null)
+                Spacer(Modifier.height(12.dp))
+                Text((if (corpus.books.size == 1) "Текст: " else "Тексты: ") + corpus.books.joinToString(" · ") { it.key.worship.title },
+                    modifier = Modifier.testTag("book_search_scope"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(hits, key = { it.identity }) { located ->
-                val hit = located.hit
-                val tag = if (located.bookKey == book.key) "book_hit_${hit.blockId}" else "book_cross_hit_${located.identity}"
-                Surface(onClick = { onSelectLocated(located) }, enabled = !selecting, modifier = Modifier.fillMaxWidth().testTag(tag),
-                    color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (corpus.books.size > 1) "${located.bookKey.worship.title} · ${hit.mode.title}" else hit.mode.title,
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(resultDisplays[located.bookKey to located.contentHash]?.title(located) ?: hit.chapterTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.testTag("book_hit_title_${located.identity}"))
-                        corpus.books.singleOrNull { it.key == located.bookKey }?.blocks?.singleOrNull { it.id == hit.blockId }?.let { block ->
-                            val scope = resultScopes[located.bookKey]
-                            if (scope?.isPrivate(block) == true) Text(
-                                if (scope.isQuiet(block.id)) "Тихая молитва священника" else "Алтарный текст",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("book_hit_private_${hit.blockId}"))
-                        }
-                        val excerpt = remember(hit.excerpt, requestedQuery) {
-                            val match = BookSearchText.find(hit.excerpt.substringBefore("\nПеред этим:"), requestedQuery)
-                            buildAnnotatedString {
-                                append(hit.excerpt)
-                                if (match != null) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), match.start, match.endExclusive)
-                            }
-                        }
-                        Text(excerpt, style = MaterialTheme.typography.bodyMedium)
+                if (offerSights && sights.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(onClick = {
+                        revokeAutofocus()
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        showingSights = true
+                    }, enabled = !selecting, shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_find_sights")) {
+                        Icon(Icons.Default.Explore, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("По тому, что вижу")
                     }
                 }
             }
-            if (!fullSpeechPanel && !searching && (hits.size > 1 || showShortcuts && shortcuts.orEmpty().size > 1)) item {
-                TextButton(onClick = ::returnToInput, enabled = !selecting, modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = GuideMetrics.target).testTag("book_search_return")) {
-                    Icon(Icons.Default.ArrowUpward, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Вернуться к вводу слов")
+            if (fullSpeechPanel) item {
+                BookSpeechPanel(speechState, pendingPermission != null, permissionMessage,
+                    onListen = { microphoneAction() },
+                    onFinish = guide::finishListening, onCancel = request::stop,
+                    onTypeInstead = { typeInstead() },
+                    onTryWithoutSupport = { listen(true) })
+            }
+            if (corpusLoading) item {
+                Text("Проверяем тексты остальных частей. Совпадения в открытой книге уже доступны",
+                    modifier = Modifier.testTag("book_search_corpus_loading"), style = MaterialTheme.typography.bodyMedium)
+            }
+            corpus.error?.let { message -> item {
+                Text(message, modifier = Modifier.testTag("book_search_corpus_error"), color = MaterialTheme.colorScheme.error)
+            } }
+            if (corpus.warnings.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Есть тексты, требующие сверки", modifier = Modifier.weight(1f).testTag("book_search_corpus_review_summary"),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { warningsExpanded = !warningsExpanded },
+                            modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("book_search_corpus_review_toggle")
+                                .semantics { stateDescription = if (warningsExpanded) "Подробности открыты" else "Подробности скрыты" }) {
+                            Text(if (warningsExpanded) "Свернуть" else "Подробнее",
+                                modifier = Modifier.testTag("book_search_corpus_review_toggle_label"))
+                        }
+                    }
+                }
+                if (warningsExpanded) items(corpus.warnings) { message ->
+                    Text(message, modifier = Modifier.testTag("book_search_corpus_warning"),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            selectionError?.let { message -> item {
+                Text(message, modifier = Modifier.testTag("book_search_selection_error"), color = MaterialTheme.colorScheme.error)
+            } }
+            if (!speechState.isActive && pendingPermission == null) {
+                if (searching) item {
+                    Text("Ищу в тексте службы", modifier = Modifier.testTag("book_search_progress"),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!searching && query.trim().length >= 2 && hits.isEmpty()) item {
+                    Text(if (corpusLoading || corpus.error != null || corpus.books.size == 1)
+                        "Совпадений в открытой книге нет. Исправьте услышанные слова или попробуйте другую короткую фразу"
+                        else if (corpus.books.size == 2) "Совпадений в обеих книгах нет. Исправьте услышанные слова или попробуйте другую короткую фразу"
+                        else "Совпадений в выбранных текстах нет. Исправьте услышанные слова или попробуйте другую короткую фразу",
+                        modifier = Modifier.testTag("book_search_empty").semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (otherPart != null && corpusLoader == null) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = onOpenOtherPart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .testTag("book_search_other_part")) {
+                            Text(if (otherPart == WorshipKind.MATINS) "Открыть утреню" else "Открыть вечерню")
+                        }
+                    }
+                }
+                if (showShortcuts) {
+                    item {
+                        if (shortcuts.isNullOrEmpty()) Text("Введите два-три слова, которые сейчас слышите. Можно без ударений.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        else Text("Узнаёте эти слова?", style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() }.testTag("book_shortcuts_title"))
+                    }
+                    items(shortcuts.orEmpty(), key = { "shortcut:${it.location.identity}" }) { shortcut ->
+                        BookWordShortcutRow(shortcut, !selecting) {
+                            revokeAutofocus()
+                            keyboard?.hide()
+                            onSelectLocated(shortcut.location)
+                        }
+                    }
+                }
+                if (!searching && query.trim().length == 1) item {
+                    Text("Введите ещё одну букву для поиска.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_search_hint"))
+                }
+                if (!searching && hits.size > 1) item {
+                    Text("Совпадений: ${hits.size}", modifier = Modifier.testTag("book_search_count")
+                        .semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(hits, key = { it.identity }) { located ->
+                    val hit = located.hit
+                    val tag = if (located.bookKey == book.key) "book_hit_${hit.blockId}" else "book_cross_hit_${located.identity}"
+                    Surface(onClick = { onSelectLocated(located) }, enabled = !selecting, modifier = Modifier.fillMaxWidth().testTag(tag),
+                        color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(if (corpus.books.size > 1) "${located.bookKey.worship.title} · ${hit.mode.title}" else hit.mode.title,
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(resultDisplays[located.bookKey to located.contentHash]?.title(located) ?: hit.chapterTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.testTag("book_hit_title_${located.identity}"))
+                            corpus.books.singleOrNull { it.key == located.bookKey }?.blocks?.singleOrNull { it.id == hit.blockId }?.let { block ->
+                                val scope = resultScopes[located.bookKey]
+                                if (scope?.isPrivate(block) == true) Text(
+                                    if (scope.isQuiet(block.id)) "Тихая молитва священника" else "Алтарный текст",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("book_hit_private_${hit.blockId}"))
+                            }
+                            val excerpt = remember(hit.excerpt, requestedQuery) {
+                                val match = BookSearchText.find(hit.excerpt.substringBefore("\nПеред этим:"), requestedQuery)
+                                buildAnnotatedString {
+                                    append(hit.excerpt)
+                                    if (match != null) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), match.start, match.endExclusive)
+                                }
+                            }
+                            Text(excerpt, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (!fullSpeechPanel && !searching && (hits.size > 1 || showShortcuts && shortcuts.orEmpty().size > 1)) item {
+                    TextButton(onClick = ::returnToInput, enabled = !selecting, modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = GuideMetrics.target).testTag("book_search_return")) {
+                        Icon(Icons.Default.ArrowUpward, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Вернуться к вводу слов")
+                    }
                 }
             }
         }

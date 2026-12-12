@@ -668,11 +668,27 @@ internal fun filterChurchResults(items: List<DiscoveredChurch>, query: String): 
     }
 }
 
+private val cityPrefix = Regex("^(?:г\\.|город)\\s+", RegexOption.IGNORE_CASE)
+private val districtPrefix = Regex("^(?:мкр\\.?|микрорайон)\\s+", RegexOption.IGNORE_CASE)
+
+/** Display only. Drop a locality only if every part occurs in order in the full address.
+ * A street name, a longer place name or a district alone cannot stand in for the city. */
 internal fun churchAddressLabel(city: String, address: String): String {
-    val addressParts = address.split(',').map(String::trim)
-    if (city.isBlank() || city.split(',').all { part -> addressParts.any { it.equals(part.trim(), ignoreCase = true) } })
-        return address.trim()
-    return listOf(city.trim(), address.trim()).filter(String::isNotBlank).joinToString(" · ")
+    val locality = city.trim()
+    val full = address.trim()
+    if (locality.isEmpty()) return full
+    if (full.isEmpty()) return locality
+    val places = locality.split(',').map(String::trim)
+    val parts = full.split(',').map(String::trim)
+    val included = (0..parts.size - places.size).any { start ->
+        places.indices.all { index ->
+            val part = parts[start + index]
+            val prefix = if (index == 0) cityPrefix else districtPrefix
+            places[index].isNotEmpty() && (part.equals(places[index], ignoreCase = true) ||
+                prefix.replaceFirst(part, "").equals(places[index], ignoreCase = true))
+        }
+    }
+    return if (included) full else "$locality · $full"
 }
 
 @Composable

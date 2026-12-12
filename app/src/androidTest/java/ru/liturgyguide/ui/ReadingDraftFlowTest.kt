@@ -58,6 +58,37 @@ class ReadingDraftFlowTest {
         compose.runOnIdle { assertEquals(listOf(original.copy(kind = WorshipKind.HOUR6, time = "08:45")), writes) }
     }
 
+    @Test fun lookingAtSightsKeepsTheTimeQuerySeparateFromAnUnrelatedObservationAndThePersonalDraft() {
+        start(original)
+        tap("reading_help_kind", "choose_VESPERS")
+        input("reading_help_time", "1800")
+        tap("reading_help_retry", "reading_help_by_time")
+        input("reading_help_known_time", "815")
+        tap("reading_help_time_sights", "observed_MATINS_GOSPEL", "reading_help_remember")
+        compose.onNodeWithTag("reading_help_time").assertTextContains("")
+        tap("reading_help_back", "reading_help_retry", "reading_help_return_time")
+        compose.onNodeWithTag("reading_help_known_time").assertTextContains("815")
+        tap("reading_help_back", "reading_help_back")
+        compose.onNodeWithTag("reading_help_time").assertTextContains("1800")
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+        tap("reading_help_save")
+        compose.runOnIdle { assertEquals(listOf(original.copy(kind = WorshipKind.VESPERS, time = "18:00")), writes) }
+    }
+
+    @Test fun returningFromVisualHintsRestoresTheEarlierComparisonEvenWhenTheTimeHadNoMatch() {
+        start()
+        tap("observe_CUP", "reading_help_unsure", "reading_help_clock", "reading_help_by_time")
+        input("reading_help_known_time", "0015")
+        compose.onNodeWithText("По времени сложно определить службу.").assertExists()
+        tap("reading_help_time_sights")
+        compose.onNodeWithTag("compare_COMMUNION").assertDoesNotExist()
+        tap("observe_READER", "reading_help_back", "reading_help_back")
+        compose.onNodeWithTag("reading_help_known_time").assertTextContains("0015")
+        tap("reading_help_back", "reading_help_back")
+        compose.onNodeWithTag("compare_COMMUNION").assertExists()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+    }
+
     @Test fun correctingAnOldEntryDoesNotAdoptItsSavedTime() {
         start(original)
         tap("reading_help_kind")

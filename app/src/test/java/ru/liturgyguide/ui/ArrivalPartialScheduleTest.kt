@@ -82,8 +82,9 @@ class ArrivalPartialScheduleTest {
         assertFalse(ordinary.knownPartial)
         assertNull(ordinary.sourceUrl)
         val unsafe = state().copy(publicationRejected = true)
-        assertEquals("Расписание требует уточнения", scheduleEmptyTitle(unsafe, true, church, knownPartial = true))
-        assertTrue(scheduleEmptyDescription(unsafe, true, church, knownPartial = true).startsWith("Источник не подтверждает"))
+        assertEquals("Время служб нужно уточнить", scheduleEmptyTitle(unsafe, true, church, knownPartial = true))
+        assertEquals("Прежнее расписание больше не подтверждено. Перед поездкой свяжитесь с храмом.",
+            scheduleEmptyDescription(unsafe, true, church, knownPartial = true))
         assertEquals("Ищем расписание", scheduleEmptyTitle(state().copy(loading = true), true, church, knownPartial = true))
     }
 }

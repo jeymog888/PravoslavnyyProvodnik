@@ -103,6 +103,13 @@ class NoviceGuidanceFlowTest {
         compose.onNodeWithTag("moment_heading").assertTextEquals("Символ веры")
         tap("moment_previous")
         tap("moment_outline")
+        // The fifth step belongs to the middle group, even though its shortcut opens step four.
+        compose.onNodeWithTag("moment_group_0").assertIsNotSelected().assertTextContains("1–3")
+        compose.onNodeWithTag("moment_group_1").assertIsSelected().assertTextContains("4–8")
+            .assertTextContains("«Иже Херувимы»").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("moment_row_4").assertIsSelected().assertTextContains("Великий вход")
+        compose.onNodeWithTag("moment_group_2").assertIsNotSelected().assertTextContains("9–10")
+            .assertTextContains("Подходят к Чаше")
         captureReadingScreen("20-outline")
         tap("moment_close")
         assertNull(opened)

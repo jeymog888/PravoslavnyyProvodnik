@@ -309,6 +309,9 @@ class BookClueNavigationTest {
         settle()
         compose.onNodeWithTag("book_search_sheet").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).assertIsDisplayed()
+        compose.onNodeWithTag("book_search_title", useUnmergedTree = true)
+            .assertIsDisplayed().assert(hasText("Слова в оригинале") or hasText("Оригинал"))
+        compose.onNodeWithTag("book_search_close").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         assertEquals(original.id, store.last(parish)?.blockId)
         captureReadingScreen("14-reader-words")
         compose.onNodeWithTag(tag).performClick()
@@ -320,5 +323,28 @@ class BookClueNavigationTest {
         settle()
         assertEquals(original.id, store.last(parish)?.blockId)
         assertEquals(BookReadingMode.RUSSIAN, store.last(parish)?.mode)
+    }
+
+    @Test fun closingAtTheLastSuggestionKeepsTheRussianBookmark() {
+        open(mode = BookReadingMode.RUSSIAN)
+        compose.onNodeWithTag("book_clue_dismiss").performClick()
+        compose.onNodeWithTag("book_find").performClick()
+        settle()
+        closeSoftKeyboard()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("book_shortcuts_title").fetchSemanticsNodes().isNotEmpty()
+        }
+        settle()
+        val close = compose.onNodeWithTag("book_search_close")
+        val before = close.assertIsDisplayed().getBoundsInRoot()
+        compose.onNodeWithTag("book_search_sheet").performScrollToNode(hasTestTag("book_search_return"))
+        compose.onNodeWithTag("book_search_return").assertIsDisplayed()
+        assertEquals(before, close.assertIsDisplayed().getBoundsInRoot())
+        close.assertContentDescriptionEquals("Закрыть поиск").performClick()
+        settle()
+        compose.onNodeWithTag("book_search_sheet").assertDoesNotExist()
+        assertEquals(original.id, store.last(parish)?.blockId)
+        assertEquals(BookReadingMode.RUSSIAN, store.last(parish)?.mode)
+        compose.onNodeWithTag("book_jump_return").assertDoesNotExist()
     }
 }

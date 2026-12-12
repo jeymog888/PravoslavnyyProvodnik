@@ -17,68 +17,82 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ru.liturgyguide.model.WorshipKind
 import ru.liturgyguide.model.WorshipKind.*
+import ru.liturgyguide.service.ServiceMoments
 
 internal enum class GuideSign { FLAME, BOOK, CUP, LIGHT, SONG }
 internal data class GuideStop(val label: String, val start: Int, val sign: GuideSign)
 
 /** Broad groups in the editorial outline only. Neither duration nor live position is inferred. */
 internal fun guideStops(kind: WorshipKind): List<GuideStop> = when (kind) {
-    LITURGY -> listOf(GuideStop("Начало", 0, GuideSign.BOOK), GuideStop("Дары", 3, GuideSign.FLAME),
-        GuideStop("Чаша", 8, GuideSign.CUP))
-    VESPERS -> listOf(GuideStop("Начало", 0, GuideSign.BOOK), GuideStop("Свет", 2, GuideSign.LIGHT),
-        GuideStop("Симеон", 3, GuideSign.FLAME))
-    MATINS -> listOf(GuideStop("Псалмы", 0, GuideSign.FLAME), GuideStop("Чтение", 2, GuideSign.BOOK),
-        GuideStop("Песни", 3, GuideSign.SONG))
+    LITURGY -> listOf(GuideStop("Общая молитва", 0, GuideSign.BOOK), GuideStop("«Иже Херувимы»", 3, GuideSign.SONG),
+        GuideStop("Подходят к Чаше", 8, GuideSign.CUP))
+    VESPERS -> listOf(GuideStop("Начало вечерни", 0, GuideSign.BOOK), GuideStop("«Свете тихий»", 2, GuideSign.LIGHT),
+        GuideStop("«Ныне отпущаеши»", 3, GuideSign.SONG))
+    MATINS -> listOf(GuideStop("Тихое чтение", 0, GuideSign.FLAME), GuideStop("Евангелие", 2, GuideSign.BOOK),
+        GuideStop("Припев", 3, GuideSign.SONG))
     VIGIL -> listOf(GuideStop("Вечерня", 0, GuideSign.LIGHT), GuideStop("Утреня", 5, GuideSign.FLAME),
-        GuideStop("Час", 10, GuideSign.BOOK))
-    HOUR1, HOUR3, HOUR6, HOUR9 -> listOf(GuideStop("Псалмы", 0, GuideSign.BOOK),
-        GuideStop("Молитвы", 1, GuideSign.FLAME))
+        GuideStop("Первый час", 10, GuideSign.BOOK))
+    HOUR1, HOUR3, HOUR6, HOUR9 -> listOf(GuideStop("Три псалма", 0, GuideSign.BOOK),
+        GuideStop("«Отче наш»", 1, GuideSign.FLAME))
 }
 
 @Composable
 internal fun GuideMap(kind: WorshipKind, current: Int, select: (Int) -> Unit) {
     val stops = remember(kind) { guideStops(kind) }
-    val active = stops.indexOfLast { it.start <= current }
-    val large = LocalDensity.current.fontScale >= 1.35f
-    if (large) {
-        Column(Modifier.fillMaxWidth().selectableGroup().testTag("moment_map"),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            stops.forEachIndexed { index, stop ->
-                val selected = index == active
-                Surface(selected = selected, onClick = { select(stop.start) },
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("moment_group_$index")
-                        .semantics { role = Role.Tab; onClick(label = "К началу раздела «${stop.label}»", action = null) }) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        GuideGlyph(stop.sign, monochrome = selected)
+    val count = remember(kind) { ServiceMoments.forService(kind).size }
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup().testTag("moment_map")) {
+        val scale = LocalDensity.current.fontScale
+        val stacked = scale >= 1.35f || maxWidth < 98.dp * stops.size * scale
+
+        @Composable fun group(index: Int, modifier: Modifier) {
+            val stop = stops[index]
+            // Each shortcut includes its first step and stops just before the next shortcut.
+            val end = stops.getOrNull(index + 1)?.start ?: count
+            val selected = current in stop.start until end
+            val first = stop.start + 1
+            val numbers = if (first == end) "$first" else "$first–$end"
+            val colors = MaterialTheme.colorScheme
+            Surface(selected = selected, onClick = { select(stop.start) },
+                color = if (selected) colors.primary else colors.surface,
+                contentColor = if (selected) colors.onPrimary else colors.onSurface,
+                shape = MaterialTheme.shapes.small,
+                modifier = modifier.heightIn(min = 52.dp).testTag("moment_group_$index")
+                    .semantics {
+                        role = Role.Button
+                        onClick(label = "Открыть шаг $first", action = null)
+                    }) {
+                if (stacked) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(numbers, style = MaterialTheme.typography.labelLarge)
                         Text(stop.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                         if (selected) Text("✓", Modifier.clearAndSetSemantics { })
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            GuideGlyph(stop.sign, monochrome = selected)
+                            Text(numbers, style = MaterialTheme.typography.labelLarge)
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(stop.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(3.dp))
+                        if (selected) HorizontalDivider(Modifier.width(22.dp), color = LocalContentColor.current, thickness = 2.dp)
+                        else Spacer(Modifier.height(2.dp))
                     }
                 }
             }
         }
-        return
-    }
-    Row(Modifier.fillMaxWidth().selectableGroup().testTag("moment_map"), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        stops.forEachIndexed { index, stop ->
-            val selected = index == active
-            Surface(selected = selected, onClick = { select(stop.start) },
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("moment_group_$index")
-                    .semantics { role = Role.Tab; onClick(label = "К началу раздела «${stop.label}»", action = null) }) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    GuideGlyph(stop.sign, monochrome = selected)
-                    Text(stop.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
-                    if (selected) HorizontalDivider(Modifier.width(22.dp), color = LocalContentColor.current, thickness = 2.dp)
-                    else Spacer(Modifier.height(2.dp))
-                }
+
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                stops.indices.forEach { group(it, Modifier.fillMaxWidth()) }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                stops.indices.forEach { group(it, Modifier.weight(1f).fillMaxHeight()) }
             }
         }
     }

@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -79,4 +81,18 @@ internal fun captureReadingScreen(name: String) {
             check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
         }
     } finally { image.recycle() }
+}
+
+/** A bitmap may still be decoding after the first frame. Do not block a small
+ * viewport where the illustration is outside the visible part of the list. */
+internal fun ComposeTestRule.captureHome(name: String) {
+    if (InstrumentationRegistry.getArguments().getString("feoriaScreens") != "1") return
+    if (onAllNodesWithTag("visit_preview").fetchSemanticsNodes().any { !it.boundsInRoot.isEmpty }) {
+        waitUntil(8_000) {
+            onAllNodesWithTag("visit_art_ready", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        waitForIdle()
+    }
+    captureReadingScreen(name)
 }

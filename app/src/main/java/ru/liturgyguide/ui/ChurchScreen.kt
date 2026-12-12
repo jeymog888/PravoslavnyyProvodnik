@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
@@ -532,6 +533,9 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("church_schedule_empty"))
                         if (onHere != null) ChurchObservationAction("church_recognize_now", onHere)
                     } else ArrivalCard(Modifier.testTag("church_schedule_card")) {
+                        val disputedDay = featured == null && schedule.next == null && guidance?.regular.isNullOrEmpty() &&
+                            ownState != null && (ownState.publicationRejected || ownState.sourceHasWithdrawals ||
+                            ownState.sourceNeedsVerification)
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 if (featured != null || !guided) Text(if (schedule.saved) "Сохранённое расписание" else "Расписание",
@@ -541,9 +545,18 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                     modifier = Modifier.testTag("schedule_date"))
                             }
                             if (guided && !sourceSectionVisible && onRefreshSchedule != null) {
-                                IconButton(onClick = onRefreshSchedule, enabled = ownState?.loading != true,
+                                // The refresh and clarification controls have different destinations.
+                                // Keep the entire date readable when the text scale needs the width.
+                                if (disputedDay && LocalDensity.current.fontScale < 1.3f) TextButton(
+                                    onClick = onRefreshSchedule, enabled = ownState?.loading != true,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("refresh_schedule")) {
+                                    Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Обновить")
+                                } else IconButton(onClick = onRefreshSchedule, enabled = ownState?.loading != true,
+                                    colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                                     modifier = Modifier.size(48.dp).testTag("refresh_schedule")) {
-                                    Icon(Icons.Default.Refresh, "Обновить расписание", tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Default.Refresh, "Обновить расписание")
                                 }
                             }
                         }
@@ -610,27 +623,32 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                 }
                             }
                         } else {
-                            Text(if (!guidance?.regular.isNullOrEmpty()) "Проверить изменения на эту дату" else scheduleEmptyTitle(ownState, schedule.publication != null || church.schedule.isNotEmpty(), church, schedule.knownPartial),
-                                style = if (schedule.next == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.testTag("church_schedule_empty").semantics { heading() })
                             val source = scheduleSourceFor(church, ownState)
-                            if (schedule.next == null && guidance?.regular.isNullOrEmpty()) {
-                                if (schedule.yearInferred) Text("Год не указан - проверьте дату в расписании",
-                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("church_empty_inferred_year"))
-                                val description = if (guided && !sourceSectionVisible && !schedule.knownPartial && ownState != null &&
-                                    !ownState.loading && !ownState.sourceHasWithdrawals && !ownState.sourceNeedsVerification &&
-                                    !ownState.publicationRejected && ownState.status == InternetScheduleStatus.UNSUPPORTED && source != null)
-                                    "На сайте не удалось прочитать время. Уточните его у прихода или выберите фото расписания."
-                                else scheduleEmptyDescription(ownState, source != null, church, schedule.knownPartial)
-                                if (schedule.knownPartial) PartialScheduleNotice(schedule.sourceUrl, onOpenUrl, "church_empty", description)
-                                else Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(verticalArrangement = Arrangement.spacedBy(if (disputedDay) 6.dp else 12.dp)) {
+                                Text(if (!guidance?.regular.isNullOrEmpty()) "Проверить изменения на эту дату" else
+                                    scheduleEmptyTitle(ownState, schedule.publication != null || church.schedule.isNotEmpty(), church, schedule.knownPartial),
+                                    style = if (schedule.next == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("church_schedule_empty").semantics {
+                                        heading()
+                                        if (disputedDay) liveRegion = LiveRegionMode.Polite
+                                    })
+                                if (schedule.next == null && guidance?.regular.isNullOrEmpty()) {
+                                    if (schedule.yearInferred) Text("Год не указан - проверьте дату в расписании",
+                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("church_empty_inferred_year"))
+                                    val description = churchScheduleNote(church, ownState, source != null, schedule.knownPartial,
+                                        canClarify = guided && !sourceSectionVisible, canImport = posterImport != null)
+                                    if (schedule.knownPartial) PartialScheduleNotice(schedule.sourceUrl, onOpenUrl, "church_empty",
+                                        description ?: "Не все записи удалось прочитать. Проверьте выбранную дату на сайте храма")
+                                    else if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             schedule.next?.let { offer -> UpcomingScheduleOffer(offer, "church", onOpenService, onOpenUrl,
                                 partialDescription = scheduleEmptyDescription(ownState, source != null, church, offer.knownPartial)) }
                             if (guided && !sourceSectionVisible) Button(onClick = ::checkTime, shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("church_clarify")) {
-                                Text("Уточнить время")
+                                Text(if (disputedDay) "Где узнать время" else "Уточнить время")
                             }
                             if (onHere != null) ChurchObservationAction("church_recognize_now", onHere)
                             if (!sourceSectionVisible) ChurchScheduleSourceActions(church, ownState,
@@ -643,7 +661,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                 modifier = Modifier.testTag("schedule_loading_summary").semantics { liveRegion = LiveRegionMode.Polite })
                         }
                         if (guidance?.regular.isNullOrEmpty())
-                            ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("church_schedule_checked"), church, featured, now)
+                            ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("church_schedule_checked"), church, featured, now,
+                                statusAlreadyShown = disputedDay)
                         if (onOpenService != null) ScheduleAgendaEntry(church, ownState, now, onOpenService, onOpenUrl, onSourceSearchInteraction)
                         if (guided && featured != null) {
                             TextButton(onClick = ::checkTime, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -777,11 +796,27 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
 
 internal fun serviceReadingAction(service: ParishService): String = ServiceBookSelection.readingAction(service.title)
 
-internal fun churchAddressLine(church: Parish): String {
-    val address = church.address.trim()
-    val cityWords = church.city.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 }
-    return if (address.isNotEmpty() && cityWords.isNotEmpty() && cityWords.all { address.lowercase().contains(it) }) address
-    else listOf(church.city, address).filter(String::isNotBlank).distinct().joinToString(" · ")
+internal fun churchAddressLine(church: Parish): String = churchAddressLabel(church.city, church.address)
+
+/** The source-change warning, when present, stays independently accessible above the day.
+ * A rejection can also carry a withdrawal or a site identity warning. Keep those facts visible. */
+internal fun churchScheduleNote(church: Parish, state: InternetScheduleState?, hasSource: Boolean,
+    knownPartial: Boolean, canClarify: Boolean, canImport: Boolean): String? {
+    if (state != null && !state.loading) {
+        val historyShown = state.sourceChangeBlock == ScheduleSourceChangeBlock.HISTORY
+        when {
+            state.publicationRejected && state.sourceHasWithdrawals && !historyShown ->
+                return "В прежнем расписании есть отмены или изменения. Перед поездкой свяжитесь с храмом."
+            state.publicationRejected && state.sourceNeedsVerification && state.sourceChangeBlock != ScheduleSourceChangeBlock.CONFLICT ->
+                return "Не удалось подтвердить, что прежнее расписание относится к этому храму. Сверьте название и адрес."
+            !state.publicationRejected && state.sourceHasWithdrawals && historyShown -> return null
+            !state.publicationRejected && !state.sourceHasWithdrawals && !state.sourceNeedsVerification &&
+                canClarify && !knownPartial && hasSource && state.status == InternetScheduleStatus.UNSUPPORTED ->
+                return if (canImport) "На сайте не удалось прочитать время. Уточните его у прихода или выберите фото расписания."
+                else "На сайте не удалось прочитать время. Уточните его у прихода."
+        }
+    }
+    return scheduleEmptyDescription(state, hasSource, church, knownPartial)
 }
 
 @Composable

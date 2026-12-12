@@ -79,7 +79,7 @@ internal fun TimeFormError(message: String, tag: String) {
 @Composable
 internal fun ServiceTimeField(
     input: String, update: (String) -> Unit, tag: String, errorTag: String,
-    label: String, hint: String, localTime: String,
+    label: String, hint: String, localTime: String? = null,
     optional: Boolean = false, localIssue: String? = null
 ) {
     val focus = LocalFocusManager.current
@@ -109,9 +109,17 @@ internal fun ServiceTimeField(
                 if (editing && !it.isFocused && input.isNotEmpty()) finished = true
                 editing = it.isFocused
             }.semantics { if (issue != null) error(issue) })
+        // The personal form already names the time zone below. Preview short input
+        // there only until Done, while a standalone lookup still needs its locality.
+        val help = when {
+            normalized == null -> hint
+            localTime != null -> "$localTime · $normalized"
+            input != normalized -> "Начало · $normalized"
+            else -> null
+        }
         if (issue != null) TimeFormError(issue, errorTag)
-        else Text(if (normalized == null) hint else "$localTime · $normalized",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (help != null) Text(help, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -182,11 +190,18 @@ internal fun PersonalServiceTimeForm(
     Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("personal_time_form")
         .semantics { paneTitle = "Время литургии" },
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Время литургии", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        Text(church.shortName, style = MaterialTheme.typography.titleSmall)
-        Text("Время сохранится на телефоне только на выбранный день. Расписание храма останется прежним.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Время литургии", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                IconButton(onClick = onCancel, modifier = Modifier.size(48.dp).testTag("personal_time_close")) {
+                    Icon(Icons.Default.Close, "Закрыть без сохранения")
+                }
+            }
+            Text(church.shortName, style = MaterialTheme.typography.titleSmall)
+            Text("Только на выбранный день и только на этом телефоне. Расписание храма не изменится.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TimeChoice("Сегодня", !customDate && date == currentDate, "personal_date_today") {
                 changeDate(currentDate.format(personalDateFormat), false)
@@ -215,13 +230,14 @@ internal fun PersonalServiceTimeForm(
         if (dateError != null) TimeFormError(dateError, "personal_time_error")
         else if (date != null) Text(date.format(DateTimeFormatter.ofPattern("d MMMM uuuu, EEEE", Locale.forLanguageTag("ru"))),
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("personal_date_preview"))
-        ServiceTimeField(timeInput, { timeInput = it; storageError = null },
-            "personal_time_input", if (dateError == null && storageError == null) "personal_time_error" else "personal_time_field_error",
-            "Начало литургии", "Например, 930 или 09:30.",
-            "Начало", localIssue = timeError)
-        Text(parishTimeZoneLabel(church, date ?: initialDate, normalized.takeIf { date != null }),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("personal_time_zone"))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ServiceTimeField(timeInput, { timeInput = it; storageError = null },
+                "personal_time_input", if (dateError == null && storageError == null) "personal_time_error" else "personal_time_field_error",
+                "Начало литургии", "Например, 930 или 09:30.", localIssue = timeError)
+            Text(parishTimeZoneLabel(church, date ?: initialDate, normalized.takeIf { date != null }),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("personal_time_zone"))
+        }
         if (replacement != null && date != null) {
             val period = when {
                 replacement.time != null -> " в ${replacement.time}"

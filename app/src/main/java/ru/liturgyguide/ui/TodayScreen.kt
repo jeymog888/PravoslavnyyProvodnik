@@ -102,6 +102,15 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
         readingKey = "today_reading", personalKey = "today_personal")
     val previousPrompt = rememberReachedPrompt(readingIdentity, date, guidance, featured != null,
         readingBeforeSchedule, personalStart != null)
+    // Keep an already reached question and its list action together if the first
+    // confirmed time appears. Never carry the prompt across dates, parishes or personal choices.
+    val promptOwner = "$readingIdentity|$date"
+    var questionOwner by rememberSaveable(promptOwner) { mutableStateOf<String?>(null) }
+    val showQuestion = readingBeforeSchedule && personalStart == null && date == today && guidance != null &&
+        (if (featured == null) guidance.regular.isEmpty() && guidance.prompt(date) == null
+         else questionOwner == promptOwner && previousPrompt == null)
+    SideEffect { questionOwner = promptOwner.takeIf { showQuestion } }
+    val lateSchedule = previousPrompt != null || (showQuestion && featured != null)
     val inferredYear = schedule?.publication?.let {
         it.yearInferred && (schedule?.saved == true || it.sourceUrl == church?.sourceUrl)
     } == true
@@ -161,8 +170,17 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                 onReview = { if (currentSourceReviewOwner == sourceReviewOwner && currentChurchId == church?.id)
                     (onReviewScheduleSources ?: onChurchDetails)() }, onDrawn = onSourceSearchDrawn)
         }
-        val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360 ||
-            androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f
+        val config = androidx.compose.ui.platform.LocalConfiguration.current
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val compact = config.screenWidthDp < 360 || fontScale >= 1.4f
+        val wide = church != null && config.screenWidthDp >= 600 && config.screenWidthDp > config.screenHeightDp && fontScale <= 1.1f
+        val bookmark = lastBook
+        val resume: @Composable () -> Unit = {
+            if (bookmark != null) {
+                ArrivalAction("Продолжить чтение", Icons.Default.Bookmark, { onResumeBook(bookmark) }, Modifier.testTag("resume_book"),
+                    subtitle = bookmark.key.worship.title + " · " + LocalDate.parse(bookmark.key.date).format(format))
+            }
+        }
         LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("main_content"), state = listState,
             contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 8.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
@@ -198,37 +216,44 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                 }
             }
             fun readingItems() {
-                val showHint = personalStart == null && (featured == null || previousPrompt != null)
+                val choose = { if (onSourceSearchInteraction()) chooserDateIso = date.toString() }
+                val showHint = personalStart == null && (featured == null || lateSchedule)
                 if (showHint && guidance != null) {
                     item(key = "today_reading") {
                         ArrivalCard(Modifier.testTag("today_reading_card")) {
-                            ReadingHint(guidance, date, "today", correct,
+                            if (showQuestion) ReadingByObservation("today", correct, choose, wide)
+                            else ReadingHint(guidance, date, "today", correct,
                                 onRead = { worship, evening -> onOpenBook(date, worship, evening) },
                                 onSource = onOpenScheduleUrl, previous = previousPrompt)
                         }
                     }
                 }
-                // A single, stable library entry across async publication and manual correction.
-                item(key = if (showHint) "today_other_texts" else "today_reading") {
-                    // Keep both actions in place. A late notice belongs after the chooser.
-                    Column(if (showHint) Modifier else Modifier.testTag("today_reading_card"),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ArrivalAction("Выбрать другой текст", Icons.Default.MenuBook,
-                            { if (onSourceSearchInteraction()) chooserDateIso = date.toString() },
-                            Modifier.testTag("today_other_services"))
-                        if (previousPrompt != null) {
-                            Text("Ниже появилось расписание на ${date.format(format)}.",
-                                Modifier.padding(horizontal = 12.dp).testTag("today_late_schedule").semantics { liveRegion = LiveRegionMode.Polite },
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                if (!showQuestion) {
+                    val hasText = personalStart != null || kind != null || previousPrompt != null ||
+                        (showHint && guidance?.prompt(date) != null)
+                    item(key = if (showHint) "today_other_texts" else "today_reading") {
+                        Box(if (showHint) Modifier else Modifier.testTag("today_reading_card")) {
+                            ArrivalAction(if (hasText) "Выбрать другой текст" else "Открыть список служб",
+                                Icons.Default.MenuBook, choose, Modifier.testTag("today_other_services"))
                         }
                     }
                 }
+                if (lateSchedule) item(key = "today_late_schedule") {
+                    Text("Ниже появилось расписание на ${date.format(format)}.",
+                        Modifier.padding(horizontal = 12.dp).testTag("today_late_schedule").semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
-            if (church == null || onToggleDark != null || !compact) item(key = "today_header") { ServiceMasthead(today, onToggleDark) }
-            lastBook?.let { saved -> item(key = "resume_book") {
-                ArrivalAction("Продолжить чтение", Icons.Default.Bookmark, { onResumeBook(saved) }, Modifier.testTag("resume_book"),
-                    subtitle = saved.key.worship.title + " · " + LocalDate.parse(saved.key.date).format(format))
-            } }
+            if (church == null || onToggleDark != null || !compact) item(key = "today_header") {
+                if (wide && bookmark != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.weight(1.2f)) { ServiceMasthead(today, onToggleDark) }
+                        Box(Modifier.weight(1f)) { resume() }
+                    }
+                } else ServiceMasthead(today, onToggleDark)
+            }
+            if (!wide && bookmark != null) item(key = "resume_book") { resume() }
             readingNotice?.let { notice -> item(key = "today_reading_notice") {
                 Text(notice, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("reading_restore_notice"))
@@ -296,7 +321,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                                 Text("Выбрать текст службы")
                             }
                             if (personalStart == null) {
-                                if (previousPrompt == null)
+                                if (!lateSchedule)
                                     CorrectionButton("today", correct, if (date == today) "Узнать службу по тому, что слышу" else "Другая служба или время")
                                 if (kind != null && ServiceBookSelection.readingScope(featured.title) == null)
                                     GuideMomentAction(kind, null,
@@ -376,7 +401,8 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                         if (onOpenService != null && onOpenScheduleUrl != null)
                             ScheduleAgendaEntry(church, ownState, now, onOpenService, onOpenScheduleUrl, onSourceSearchInteraction)
                         if (guidance?.regular.isNullOrEmpty()) {
-                            ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("today_schedule_checked"), church, featured, now)
+                            ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("today_schedule_checked"), church, featured, now,
+                                statusAlreadyShown = featured == null && schedule?.next == null)
                         }
                     }
                 }

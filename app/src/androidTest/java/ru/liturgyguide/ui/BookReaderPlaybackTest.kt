@@ -135,10 +135,21 @@ class BookReaderPlaybackTest {
         launch(height = 480.dp, fontScale = 2f, dark = true, rate = 344)
         compose.mainClock.autoAdvance = false
         val pause = compose.onNodeWithTag("book_play").getBoundsInRoot()
+        val readingTop = compose.onNodeWithTag("book_content").getBoundsInRoot().top
         val before = paragraphTop()
         play()
         advance(600)
         assertTempo(344)
+        // The large-type toolbar stays in place. Reserve more than the old 141 dp
+        // reading area while keeping the title and every control in view.
+        assertEquals(readingTop, compose.onNodeWithTag("book_content").assertHeightIsAtLeast(175.dp)
+            .getBoundsInRoot().top)
+        compose.onNodeWithTag("book_chapter", useUnmergedTree = true).assertIsDisplayed()
+            .assertTextEquals("Общая молитва")
+        for (tag in listOf("book_order", "book_mode_menu", "book_mode_meaning", "book_reader_settings",
+                "book_find", "book_microphone")) {
+            compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
         assertEquals(pause, compose.onNodeWithTag("book_play").getBoundsInRoot())
         assertTrue(paragraphTop() < before - 4.dp)
         captureReadingScreen("60-compact-tempo")
@@ -156,6 +167,7 @@ class BookReaderPlaybackTest {
         advance(700)
         assertPaused()
         assertEquals(350, saved().wordsPerMinute)
+        assertEquals(readingTop, compose.onNodeWithTag("book_content").getBoundsInRoot().top)
         val stopped = paragraphTop()
         advance(1_000)
         assertEquals(stopped, paragraphTop())
