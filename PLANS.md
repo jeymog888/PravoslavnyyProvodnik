@@ -1,6 +1,6 @@
 # План 1.3.0-beta01
 
-[Цели](GOALS.md) · [Аудит с приоритетами](harness/context/1.3-audit.md) · [Доказательства](harness/build-log.md) · [Контрольная точка](harness/STATUS.md)
+[Цели](GOALS.md) · [Аудит с приоритетами](harness/context/1.3-audit.md) · [Доказательства](verification/v1.3/README.md) · [Журнал](harness/build-log.md) · [Контрольная точка](harness/STATUS.md)
 
 ## Последовательность
 
@@ -21,13 +21,13 @@ PREPARE завершается до изменений приложения. В 
 
 | Цель | Пакет | Что проверяем | Доказательство | Статус |
 | --- | --- | --- | --- | --- |
-| G1 | B1 | Сопоставление посвящений, тип, старый кэш | [B1](harness/build-log.md) | VERIFIED |
-| G2 | B2 | Время в смешанном поле, оговорки, отсутствие даты | [B2](harness/build-log.md) | VERIFIED |
-| G3 | B3 | Адрес, уточнение, рисунки и возврат | [B3](harness/build-log.md) | VERIFIED |
-| G4 | B4 | Билингвальный переход, позиция, темп и пауза | [B4](harness/build-log.md) | VERIFIED |
-| G5 | B5 | Пример, действующая запись, смена даты и отмена | [B5](harness/build-log.md) | VERIFIED |
-| G6 | B0 | Настройки, изменения входов, число вычислений | [B0](harness/build-log.md) | VERIFIED |
-| G7 | B6, B7 | Состояние эмулятора, наборы, анализ diff, APK и журнал | [B7](harness/build-log.md) | VERIFYING |
+| G1 | B1 | Сопоставление посвящений, тип, старый кэш | [B1](verification/v1.3/README.md) | VERIFIED |
+| G2 | B2 | Время в смешанном поле, оговорки, отсутствие даты | [B2](verification/v1.3/README.md) | VERIFIED |
+| G3 | B3 | Адрес, уточнение, рисунки и возврат | [B3](verification/v1.3/README.md) | VERIFIED |
+| G4 | B4 | Билингвальный переход, позиция, темп и пауза | [B4](verification/v1.3/README.md) | VERIFIED |
+| G5 | B5 | Пример, действующая запись, смена даты и отмена | [B5](verification/v1.3/README.md) | VERIFIED |
+| G6 | B0 | Настройки, изменения входов, число вычислений | [B0](verification/v1.3/README.md) | VERIFIED |
+| G7 | B6, B7 | Состояние эмулятора, наборы, анализ diff, APK и журнал | [B7](verification/v1.3/README.md) | VERIFIED |
 
 ## Этапы E0–E9
 
@@ -40,6 +40,6 @@ PREPARE завершается до изменений приложения. В 
 | E4 | Экранные проверки B3–B5 и доступность | VERIFIED |
 | E5 | Повтор измерения B0 и ревью зависимостей | VERIFIED |
 | E6 | Защита источника, настроек и чтения B0–B5 | VERIFIED |
-| E7 | Регрессия, независимое ревью и повтор после исправлений | VERIFYING |
-| E8 | Сборка, подпись, проверка запуска, инструкции и откат | VERIFYING |
-| E9 | Повторная сверка G1–G7, diff и Definition of Done | TODO |
+| E7 | Регрессия, независимое ревью и повтор после исправлений | VERIFIED |
+| E8 | Сборка, подпись, проверка запуска, инструкции и откат | VERIFIED |
+| E9 | Повторная сверка G1–G7, diff и Definition of Done | VERIFIED |
