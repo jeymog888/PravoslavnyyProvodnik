@@ -97,6 +97,12 @@ class ParserChecks(unittest.TestCase):
 
 
 class WrapperChecks(unittest.TestCase):
+    def setUp(self):
+        # A fake Android environment has no windows to wait for.
+        delay = patch.object(ci.time, "sleep")
+        delay.start()
+        self.addCleanup(delay.stop)
+
     def run_fake(self, states, exit_code=0, recovery=True, failed_command=None, serial="emulator-5554", png=True):
         calls = []
         health_index = -1
@@ -210,7 +216,9 @@ class WrapperChecks(unittest.TestCase):
         self.assertEqual(calls.count(["test-suite"]), 1); self.assertEqual(result["recovery_count"], 0)
 
     def test_known_anr_restarts_once_then_launches_once(self):
-        code, result, calls = self.run_fake([fixture(True), fixture()])
+        with patch.object(ci.time, "sleep") as pause:
+            code, result, calls = self.run_fake([fixture(True), fixture()])
+        pause.assert_called_once_with(1.0)
         self.assertEqual(code, 0); self.assertEqual(result["recovery_count"], 1)
         self.assertEqual(sum("force-stop" in x for x in calls), 1)
         self.assertEqual(calls.count(["test-suite"]), 1)
@@ -242,6 +250,19 @@ class WrapperChecks(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([x["verdict"] for x in result["readiness"]][-3:], ["READY"] * 3)
         self.assertEqual(calls.count(["test-suite"]), 1)
+
+    def test_old_exiting_window_cannot_replace_the_new_launcher(self):
+        state = fixture()
+        state["windows"] = state["windows"].replace("Activity}", "Activity EXITING}").replace(
+            "isOnScreen=true", "isOnScreen=false")
+        state["displays"] = f"  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{{e2057cc u0 {ci.HOME_COMPONENT} t9}}\n"
+        with patch.object(ci.time, "sleep") as pause:
+            code, result, calls = self.run_fake([fixture(True), state, fixture()])
+        pause.assert_called_once_with(1.0)
+        self.assertEqual(code, 3)
+        self.assertEqual(result["recovery_count"], 1)
+        self.assertFalse(result["tests_started"])
+        self.assertNotIn(["test-suite"], calls)
 
     def test_activity_record_alone_cannot_bypass_owner_checks(self):
         activity = f"  mFocusedApp=ActivityRecord{{e2057cc u0 {ci.HOME_COMPONENT} t9}}\n"

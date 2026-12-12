@@ -157,6 +157,10 @@ def prepare(args, read, snapshot, result, clock=None):
             if read(name, "shell", *command, timeout=5, deadline=deadline) is None:
                 result["environment_error"] = "launcher preparation command failed"
                 return False
+        # am start -W can return with only the old EXITING window still in the display.
+        # Let that hand-off settle within the existing deadline. An old window must
+        # never serve as evidence that the newly launched activity is ready.
+        time.sleep(min(1.0, max(0, deadline - clock())))
         # No further restarts and no retry of tests. Keep the original preparation
         # deadline and require full READY here and in the two fresh observations below.
         attempt = 0

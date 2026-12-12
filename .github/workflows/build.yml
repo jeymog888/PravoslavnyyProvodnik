@@ -68,8 +68,10 @@ jobs:
           emulator-port: 5554
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none
-          # IME tests observe a visible software keyboard before verifying dismissal.
+          # sys.boot_completed can precede the hand-off from Google SDK Setup to HOME.
+          # Allow one cold boot grace period before the strict readiness gate and IME tests.
           script: |
+            sleep 20
             adb -s emulator-5554 shell settings put secure show_ime_with_hard_keyboard 1
             python3 scripts/ci/run_android_ui_tests.py --recover-known-launcher-anr --serial emulator-5554 --run-id "${{ github.run_id }}-${{ github.run_attempt }}" --out app/build/ci-diagnostics -- ./gradlew --no-daemon connectedDebugAndroidTest $TEMPLE_TESTS -Pandroid.testInstrumentationRunnerArguments.feoriaCiDiagnostics=true -Pandroid.testInstrumentationRunnerArguments.feoriaCiDiagnosticsRun=${{ github.run_id }}-${{ github.run_attempt }}
 
