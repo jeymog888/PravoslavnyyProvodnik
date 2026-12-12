@@ -3,6 +3,7 @@ package ru.liturgyguide.service
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import ru.liturgyguide.model.Parish
+import ru.liturgyguide.service.discovery.MapContacts
 import ru.liturgyguide.service.schedule.ScheduleUrl
 import java.time.ZoneId
 import java.util.Locale
@@ -23,11 +24,13 @@ data class SavedChurchRecord(
     val locationAccuracyMeters: Float? = null,
     val origin: SavedChurchOrigin = SavedChurchOrigin.USER,
     val website: String = "",
-    val sourceUrl: String = ""
+    val sourceUrl: String = "",
+    val phone: String = "",
+    val vkUrl: String? = null
 ) {
     fun asParish(): Parish = Parish(
         id = id, name = name, shortName = name, city = city, address = address,
-        phone = "", website = website, timezone = timezone, sourceUrl = sourceUrl,
+        phone = phone, website = website, timezone = timezone, sourceUrl = sourceUrl, vkUrl = vkUrl,
         scheduleSource = if (origin == SavedChurchOrigin.USER) "Храм добавлен вами" else "Данные OpenStreetMap",
         scheduleValidFrom = "", scheduleValidUntil = "", schedule = emptyList(),
         scheduleCoverage = "Расписание этого храма пока не добавлено",
@@ -47,7 +50,7 @@ data class SavedChurchRecord(
 private data class SavedChurchDto(
     val id: String?, val name: String?, val city: String?, val address: String?, val timezone: String?,
     val latitude: Double?, val longitude: Double?, val locationAccuracyMeters: Float?,
-    val origin: String?, val website: String?, val sourceUrl: String?
+    val origin: String?, val website: String?, val sourceUrl: String?, val phone: String?, val vkUrl: String?
 )
 
 object SavedChurchCodec {
@@ -62,7 +65,8 @@ object SavedChurchCodec {
         // Keep the published protocol. An HTTP-only parish must remain selectable after a restart.
         val website = record.website.trim().let { if (it.isEmpty()) "" else requireNotNull(ScheduleUrl.publicSource(it)) }
         val clean = record.copy(name = record.name.trim(), city = record.city.trim(), address = record.address.trim(),
-            timezone = record.timezone.trim(), website = website, sourceUrl = record.sourceUrl.trim())
+            timezone = record.timezone.trim(), website = website, sourceUrl = record.sourceUrl.trim(),
+            phone = MapContacts.phone(record.phone), vkUrl = MapContacts.vk(record.vkUrl))
         require(clean.name.length in 1..MAX_NAME_LENGTH && clean.city.length <= MAX_CITY_LENGTH && clean.address.length <= MAX_ADDRESS_LENGTH)
         require(clean.origin != SavedChurchOrigin.USER || clean.city.isNotBlank())
         require(listOf(clean.name, clean.city, clean.address).none { value -> value.any(Char::isISOControl) })
@@ -102,7 +106,8 @@ object SavedChurchCodec {
                     timezone = dto.timezone ?: return@runCatching null,
                     latitude = dto.latitude, longitude = dto.longitude, locationAccuracyMeters = dto.locationAccuracyMeters,
                     origin = SavedChurchOrigin.valueOf(dto.origin ?: return@runCatching null),
-                    website = dto.website.orEmpty(), sourceUrl = dto.sourceUrl.orEmpty()
+                    website = dto.website.orEmpty(), sourceUrl = dto.sourceUrl.orEmpty(),
+                    phone = dto.phone.orEmpty(), vkUrl = dto.vkUrl
                 )
                 validated(record)
             }.getOrNull()

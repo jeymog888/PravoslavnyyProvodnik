@@ -39,12 +39,12 @@ class NearbyLocationFlowTest {
     private var permissionInput = emptyList<String>()
     private val registry = object : ActivityResultRegistry() {
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
-            check(contract is ActivityResultContracts.RequestMultiplePermissions)
+            check(contract is ActivityResultContracts.RequestPermission)
+            check(input == Manifest.permission.ACCESS_COARSE_LOCATION)
             permissionRequests++
-            permissionInput = (input as Array<*>).map { it as String }
+            permissionInput = listOf(input as String)
             Handler(Looper.getMainLooper()).post {
                 gateway.coarse = permissionAnswer[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-                gateway.fine = permissionAnswer[Manifest.permission.ACCESS_FINE_LOCATION] == true
                 dispatchResult(requestCode, Activity.RESULT_OK, Intent()
                     .putExtra(ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSIONS, permissionInput.toTypedArray())
                     .putExtra(ActivityResultContracts.RequestMultiplePermissions.EXTRA_PERMISSION_GRANT_RESULTS,
@@ -75,7 +75,7 @@ class NearbyLocationFlowTest {
         node("discovery_nearby").performClick()
         compose.waitForIdle()
         compose.runOnIdle {
-            assertEquals(setOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION), permissionInput.toSet())
+            assertEquals(listOf(Manifest.permission.ACCESS_COARSE_LOCATION), permissionInput)
             assertEquals(1, permissionRequests)
             assertEquals(listOf("gps"), gateway.listeners.map { it.provider })
             gateway.emit(gateway.fix(6_000f))
@@ -91,8 +91,8 @@ class NearbyLocationFlowTest {
         }
     }
 
-    @Test fun preciseGrantAndExistingPermissionBothReachTheSameSearchPath() {
-        permissionAnswer = mapOf(Manifest.permission.ACCESS_COARSE_LOCATION to true, Manifest.permission.ACCESS_FINE_LOCATION to true)
+    @Test fun previouslyGrantedLocationDoesNotAskForMoreAccess() {
+        gateway.fine = true
         launch()
         node("discovery_nearby").performClick()
         compose.runOnIdle { gateway.emit(gateway.fix(15f)) }
@@ -100,7 +100,16 @@ class NearbyLocationFlowTest {
         node("discovery_nearby").performClick()
         compose.runOnIdle { gateway.emit(gateway.fix(15f)) }
         node("discovery_church_osm:way:42").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(1, permissionRequests); assertEquals(2, searches.size); gateway.assertStopped() }
+        compose.runOnIdle { assertEquals(0, permissionRequests); assertEquals(2, searches.size); gateway.assertStopped() }
+    }
+
+    @Test fun refusingPermissionAllowsTypingImmediatelyWithoutStartingAnotherLookup() {
+        launch()
+        node("discovery_nearby").performClick()
+        node("discovery_without_location").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("discovery_query").assertIsFocused().performTextInput("Никольский")
+        compose.runOnIdle { assertEquals(1, permissionRequests); assertTrue(searches.isEmpty()); gateway.assertStopped() }
     }
 
     @Test fun deniedPermissionHasLocalRetryAndRetryCanAcceptApproximatePermission() {

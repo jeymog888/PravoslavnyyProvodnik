@@ -1,5 +1,7 @@
 package ru.liturgyguide.service.discovery
 
+import ru.liturgyguide.model.Parish
+
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.stream.JsonReader
@@ -63,6 +65,25 @@ class BundledChurchCatalog(private val open: () -> Reader, private val clock: Cl
 /** Successful local searches never contact a public map server. Empty results make no coverage claim. */
 class CatalogPlaceDiscovery(private val local: BundledChurchCatalog, private val network: PlaceDiscovery,
     private val places: BundledPlaceGazetteer? = null) : PlaceDiscovery {
+    /** Older saved selections retain their own metadata. Fill missing contacts only for the exact OSM object. */
+    suspend fun withCatalogContacts(parish: Parish): Parish {
+        if (!parish.id.startsWith("osm:") || parish.phone.isNotBlank() && parish.vkUrl != null) return parish
+        return withContext(Dispatchers.IO) {
+            val map = local.get()?.contactsFor(parish.id, parish.sourceUrl) ?: return@withContext parish
+            parish.copy(phone = parish.phone.ifBlank { map.phone }, vkUrl = parish.vkUrl ?: map.vkUrl)
+        }
+    }
+
+    /** Suggestions while typing stay on the device. Metro and network lookups need an explicit search. */
+    suspend fun suggestPlaces(query: String): List<DiscoveredChurch> {
+        val text = query.trim()
+        if (text.length < 3 || !validQuery(text) || LandmarkSearch.parse(text) != null) return emptyList()
+        return withContext(Dispatchers.IO) {
+            val context = currentCoroutineContext()
+            local.get()?.search(text) { context.ensureActive() }.orEmpty().take(4)
+        }
+    }
+
     override suspend fun searchCities(query: String): DiscoveryResult<DiscoveryCity> {
         val cleaned = query.trim().replace(Regex("\\s+"), " ")
         if (!validQuery(cleaned)) return DiscoveryResult.Failure(DiscoveryFailure.INVALID_QUERY)
@@ -155,6 +176,10 @@ internal class LocalChurchCatalog private constructor(val fetchedAt: Long, entri
         val nameStems = nameWords.map(CatalogWords::stem).toSet()
     }
     private val entries = entries.toList()
+    private val contactsById = entries.asSequence().map { it.church }
+        .filter { it.phone.isNotEmpty() || it.vkUrl != null }.associateBy { it.id }
+    fun contactsFor(id: String, sourceUrl: String): DiscoveredChurch? =
+        contactsById[id]?.takeIf { it.sourceUrl == sourceUrl }
     private val namedCities = entries.map { it.cityWords }.filter { it.isNotEmpty() }.distinct()
         .associateWith { city -> city.map(CatalogWords::cityForms) }
 
@@ -345,8 +370,12 @@ internal class LocalChurchCatalog private constructor(val fetchedAt: Long, entri
                 require(it.isJsonPrimitive && it.asJsonPrimitive.isString); it.asString
             }
             val website = rawWebsite?.let(ScheduleUrl::publicSource)
+            // Optional contributor fields must not invalidate an otherwise valid catalog entry.
+            fun contact(key: String) = tags.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
             return Entry(DiscoveredChurch(id, name, center, value.string("address", 512), value.string("city", 200),
-                website, chapel, source, kind, value.string("region", 200), value.string("country", 200)), aliases)
+                website, chapel, source, kind, value.string("region", 200), value.string("country", 200),
+                phone = MapContacts.phone(contact("contact:phone"), contact("phone"), contact("contact:mobile")),
+                vkUrl = MapContacts.vk(contact("contact:vk"))), aliases)
         }
 
         private fun JsonObject.string(key: String, limit: Int, optional: Boolean = false): String {

@@ -27,10 +27,7 @@ import ru.liturgyguide.service.book.BookMeaningCueKind
 @Composable
 internal fun BookMeaningSheet(content: BookMeaningContent, textSize: Int,
     onDismiss: () -> Unit, onOpenUrl: (String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        GuideSheetSystemBars()
+    GuideModalSheet(onDismiss) {
         BookMeaningPanel(content, textSize, onDismiss, onOpenUrl)
     }
 }
@@ -59,11 +56,11 @@ internal fun BookMeaningPanel(content: BookMeaningContent, textSize: Int,
             content.brief?.let { brief ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Что происходит", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                    Text(brief.whatHappens, style = body, modifier = Modifier.testTag("book_meaning_what"))
+                    ServiceText(brief.whatHappens, style = body, modifier = Modifier.testTag("book_meaning_what"))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Зачем", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                    Text(brief.why, style = body, modifier = Modifier.testTag("book_meaning_why"))
+                    ServiceText(brief.why, style = body, modifier = Modifier.testTag("book_meaning_why"))
                 }
                 brief.cue?.let { cue ->
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -72,7 +69,7 @@ internal fun BookMeaningPanel(content: BookMeaningContent, textSize: Int,
                             BookMeaningCueKind.SEE -> "Можно увидеть"
                             BookMeaningCueKind.QUIET -> "Может звучать тихо"
                         }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                        Text(cue.text, style = body, modifier = Modifier.testTag("book_meaning_cue"))
+                        ServiceText(cue.text, style = body, modifier = Modifier.testTag("book_meaning_cue"))
                     }
                 }
                 OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -83,7 +80,7 @@ internal fun BookMeaningPanel(content: BookMeaningContent, textSize: Int,
             }
             if (content.brief == null || expanded) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(content.detail.takeIf { it.isNotBlank() } ?: "Для этой части пока нет пояснения",
+                ServiceText(content.detail.takeIf { it.isNotBlank() } ?: "Для этой части пока нет пояснения",
                     style = body, modifier = Modifier.testTag("book_meaning_detail"))
                 content.brief?.let { brief ->
                     TextButton(onClick = { onOpenUrl(brief.sourceUrl) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -94,9 +91,10 @@ internal fun BookMeaningPanel(content: BookMeaningContent, textSize: Int,
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Из открытого текста", style = MaterialTheme.typography.labelLarge)
-                    Text(excerpt, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (fullExcerpt) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                    if (fullExcerpt) ServiceText(excerpt, Modifier.testTag("book_meaning_excerpt"),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text(excerpt, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("book_meaning_excerpt"))
                     TextButton(onClick = { fullExcerpt = !fullExcerpt }, modifier = Modifier.heightIn(min = 48.dp)
                         .testTag("book_meaning_excerpt_toggle").semantics {

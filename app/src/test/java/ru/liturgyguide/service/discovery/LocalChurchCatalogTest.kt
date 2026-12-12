@@ -6,6 +6,8 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
+import ru.liturgyguide.service.SavedChurchCodec
+import ru.liturgyguide.ui.toSavedChurch
 import java.io.IOException
 import java.io.StringReader
 import java.time.Clock
@@ -21,12 +23,13 @@ class LocalChurchCatalogTest {
     private val gson = Gson()
     private fun record(id: String = "osm:way:1", name: String = "Храм Живоначальной Троицы в Листах",
         latitude: Double = center.latitude, longitude: Double = center.longitude, city: String = "Москва",
-        aliases: List<String> = emptyList(), website: String? = "https://church.example/schedule") = mutableMapOf<String, Any?>(
+        aliases: List<String> = emptyList(), website: String? = "https://church.example/schedule",
+        contactTags: Map<String, String> = emptyMap()) = mutableMapOf<String, Any?>(
         "id" to id, "name" to name, "center" to mapOf("latitude" to latitude, "longitude" to longitude),
         "address" to "Сретенка, 27", "city" to city, "region" to "", "country" to "RU", "aliases" to aliases,
         "website" to website, "isChapel" to false, "kind" to "CHURCH",
         "sourceUrl" to "https://www.openstreetmap.org/" + id.removePrefix("osm:").replace(':', '/'),
-        "sourceTags" to mapOf("amenity" to "place_of_worship", "religion" to "christian", "denomination" to "orthodox", "name" to name))
+        "sourceTags" to (mapOf("amenity" to "place_of_worship", "religion" to "christian", "denomination" to "orthodox", "name" to name) + contactTags))
     private fun body(vararg records: Map<String, Any?>): String = gson.toJson(mapOf("schemaVersion" to 1,
         "metadata" to mapOf("recordCount" to records.size, "source" to mapOf(
             "name" to "OpenStreetMap via Geofabrik", "url" to "https://download.geofabrik.de/russia-261110.osm.pbf",
@@ -55,6 +58,36 @@ class LocalChurchCatalogTest {
         override suspend fun findChurchesNearLandmark(landmark: DiscoveryLandmark, churchQuery: String): DiscoveryResult<DiscoveredChurch> {
             landmarks++; return DiscoveryResult.Failure(DiscoveryFailure.UNAVAILABLE)
         }
+    }
+
+    @Test fun localSuggestionsKeepTheSelectedBuildingsContactsAcrossRestart() = runBlocking {
+        val first = record(contactTags = mapOf("contact:phone" to "+7 (495) 123-45-67; +7 999 111-22-33",
+            "contact:vk" to "vk.ru/hram_example"))
+        val second = record(id = "osm:way:2")
+        val client = CatalogPlaceDiscovery(source(body(first, second)), Network())
+        val candidates = client.suggestPlaces("Троицы")
+        val observed = requireNotNull(candidates.first { it.id == "osm:way:1" }.toSavedChurch())
+        val saved = SavedChurchCodec.decode(SavedChurchCodec.encode(listOf(observed))).single().asParish()
+        assertEquals("+7 (495) 123-45-67", saved.phone)
+        assertEquals("https://vk.com/hram_example", saved.vkUrl)
+        val legacy = saved.copy(phone = "", vkUrl = null)
+        assertEquals(saved, client.withCatalogContacts(legacy))
+        val differentSource = legacy.copy(sourceUrl = "https://www.openstreetmap.org/way/2")
+        assertEquals(differentSource, client.withCatalogContacts(differentSource))
+        val namesake = requireNotNull(candidates.first { it.id == "osm:way:2" }.toSavedChurch()).asParish()
+        assertEquals(namesake, client.withCatalogContacts(namesake))
+    }
+
+    @Test fun typingAMissingNameOrMetroDoesNotFallBackToNetwork() = runBlocking {
+        val network = Network()
+        val client = CatalogPlaceDiscovery(source(body(record())), network)
+        assertTrue(client.suggestPlaces("Несуществующее").isEmpty())
+        assertTrue(client.suggestPlaces("метро Центральная").isEmpty())
+        assertTrue(network.names.isEmpty())
+        assertTrue(network.nearby.isEmpty())
+        assertEquals(0, network.landmarks)
+        assertNull(MapContacts.vk("https://vk.com.example.org/test"))
+        assertEquals("", MapContacts.phone("123456", "8-800-555-35-35#1"))
     }
 
     @Test fun nearbyWorksWithoutNetworkAndPreservesExactIdentityWebsiteDistanceAndDumpDate() = runBlocking {

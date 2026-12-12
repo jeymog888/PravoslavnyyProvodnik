@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class ScheduleHtmlLinkPriorityTest {
     private val source = "https://parish.example/"
@@ -135,24 +136,59 @@ class ScheduleHtmlLinkPriorityTest {
             source + "schedule/news", source + "raspisanie-bogosluzheniy"), urls(html))
     }
 
-    @Test fun takeTwelvePrecedesRankingButLaterDuplicateCanUpgradeAnAdmittedUrl() {
+    @Test fun rankAllVisibleServicePublicationsBeforeLimitingTheOutput() {
         val firstTwelve = (1..12).joinToString("") { "<a href='/schedule/$it'>Расписание</a>" }
         val html = firstTwelve + "<a href='/outside-cap'>Расписание служб</a>" +
             "<a href='/schedule/12'>Расписание богослужений</a>"
         val found = urls(html)
-        assertEquals(listOf(source + "schedule/12") + (1..11).map { source + "schedule/$it" }, found)
+        assertEquals(listOf(source + "schedule/12", source + "outside-cap") + (1..10).map { source + "schedule/$it" }, found)
         assertEquals(12, found.size)
-        assertFalse(source + "outside-cap" in found)
+        assertEquals(found.size, found.distinct().size)
     }
 
-    @Test fun fiveHundredCountsNonDiscussionAnchorsBeforeAdmission() {
+    @Test fun aLongPageCanStillPublishTheTimetableAfterItsFirstFiveHundredAnchors() {
         val comments = "<div id='comments'>" + (1..20).joinToString("") {
             "<a href='/comments/$it'>Расписание служб</a>"
         } + "</div>"
         val nonCandidates = (1..499).joinToString("") { "<a href='/ordinary/$it'>Новости</a>" }
         val html = comments + "<a href='/schedule/fallback'>Расписание</a>" + nonCandidates +
             "<a href='/outside-scan'>Расписание служб</a>"
-        assertEquals(listOf(source + "schedule/fallback"), urls(html))
+        assertEquals(listOf(source + "outside-scan", source + "schedule/fallback"), urls(html))
+        assertTrue(urls(nonCandidates + nonCandidates + "<a href='/1'>Новости</a><a href='/2'>Новости</a>" +
+            "<a href='/too-late'>Расписание служб</a>").isEmpty())
+    }
+
+    @Test fun currentMonthLabelRanksBeforeAnArchiveWithoutMakingItAServiceDate() {
+        val html = "<article><a href='/school'>Расписание занятий на декабрь 2026</a>" +
+            "<a href='/first'>Расписание богослужений на ноябрь 2026</a>" +
+            "<a href='/rules'>Расписание богослужений</a>" +
+            "<a href='/next'>Расписание богослужений на январь 2027</a>" +
+            "<a href='/week'>Расписание богослужений на декабрь 2026</a></article>"
+        val found = ScheduleDocumentLinks.discover(Jsoup.parse(html, source), LocalDate.parse("2026-12-11"))
+        assertEquals(listOf("week", "next", "rules", "school", "first").map { source + it }, found.links.map { it.url })
+        assertFalse(source + "first" in found.publicationPages)
+    }
+
+    @Test fun currentMonthInAnExplicitSchedulePermalinkCanOutrankAnOldPinnedPost() {
+        val html = "<article><a href='/raspisanie'>Расписание богослужений в сентябре 2022 г.</a></article>" +
+            "<a href='/category'>Расписание богослужений</a>" +
+            "<nav><a href='/расписание-в-ноябре-2026-го'>Расписание богослужений</a></nav>"
+        val found = ScheduleDocumentLinks.discover(Jsoup.parse(html, source), LocalDate.parse("2026-11-15"))
+        assertTrue(java.net.URI(found.links.first().url).path.contains("ноябре-2026"))
+        assertEquals(source + "raspisanie", found.links.last().url)
+    }
+
+    @Test fun explicitlyLabelledAccessibleLinksAndFirstPartyFramesKeepSourceBoundaries() {
+        val html = """
+            <a href='/calendar'><img alt='Расписание богослужений'></a>
+            <a href='/accessible' aria-label='Расписание служб'></a>
+            <iframe title='Расписание служб' src='/embed'></iframe>
+            <iframe title='Расписание служб' src='https://foreign.example/embed'></iframe>
+            <iframe title='Новости' src='/other'></iframe>
+            <iframe title='Расписание служб' src='/inline' srcdoc='test'></iframe>
+            <div hidden><iframe title='Расписание служб' src='/hidden'></iframe></div>
+        """.trimIndent()
+        assertEquals(setOf("calendar", "accessible", "embed").map { source + it }.toSet(), urls(html).toSet())
     }
 
     @Test fun oneHtmlSlotDoesNotChangeOrderedImageIndex() {

@@ -35,7 +35,12 @@ class CityScopedChurchSearchTest {
             "храм Калуга" to "osm:way:155168069",
             "церковь Зарайск" to "osm:way:321540158"
         )) {
-            val published = gson.fromJson(raw.single { it.asJsonObject["id"].asString == id }, DiscoveredChurch::class.java)
+            val row = raw.single { it.asJsonObject["id"].asString == id }.asJsonObject
+            // These five source records use a single contact:phone or no contact. Preserve every
+            // published field when comparing the city supplement, including the nested contacts.
+            val tags = row.getAsJsonObject("sourceTags")
+            val published = gson.fromJson(row, DiscoveredChurch::class.java).copy(
+                phone = tags["contact:phone"]?.asString.orEmpty(), vkUrl = tags["contact:vk"]?.asString)
             assertEquals("The genuine map record has no published city", "", published.city)
             val answer = client.searchPlaces(query).success()
             val church = answer.items.singleOrNull { it.id == id }

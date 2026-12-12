@@ -205,6 +205,44 @@ class InternetScheduleRepositoryTest {
         assertEquals(state, repo.cached(selected))
     }
 
+    @Test fun `expiry after a partial cancellation keeps surviving dates saved and never restores the bundle`() = runBlocking {
+        val cancelled = LocalDate.of(2026, 11, 15)
+        val retained = cancelled.plusDays(1)
+        val selected = parish(site = "https://example.org/").copy(
+            scheduleValidFrom = cancelled.toString(), scheduleValidUntil = retained.toString(),
+            schedule = listOf(ParishService(cancelled.toString(), "09:00", "Литургия", "liturgy"),
+                ParishService(retained.toString(), "10:00", "Литургия", "liturgy")))
+        val cache = Cache()
+        val repository = InternetScheduleRepository(ScheduleTransport { url ->
+            response(url, "<h1>Ноябрь 2026</h1><p>15 ноября все службы отменены</p>" +
+                "<p>16 ноября 08:00 Литургия</p>")
+        }, cache)
+        val state = repository.refresh(selected, now)
+        assertTrue(state.sourceHasWithdrawals)
+        assertFalse(state.publicationRejected)
+        assertEquals(listOf("08:00"), selected.withInternetSchedule(state, now.plusSeconds(86_400)).schedule.map { it.time })
+
+        val expired = now.plusSeconds(86_401)
+        val offline = InternetScheduleRepository(ScheduleTransport { throw IOException("Offline") }, cache)
+        val restored = offline.cached(selected)
+        val failed = offline.refresh(selected, expired, force = true)
+        for (edition in listOf(restored, failed, offline.cached(selected))) {
+            assertTrue(edition.sourceHasWithdrawals)
+            val projected = selected.withInternetSchedule(edition, expired)
+            assertTrue(projected.schedule.isEmpty())
+            val missing = arrivalSchedule(projected, cancelled, expired, edition)
+            assertNull(missing.featured)
+            assertTrue(missing.entries.isEmpty())
+            assertEquals(retained.toString(), missing.next?.service?.date)
+            assertTrue(requireNotNull(missing.next).saved)
+            val surviving = arrivalSchedule(projected, retained, expired, edition)
+            assertEquals(listOf("08:00"), surviving.entries.map { it.time })
+            assertTrue(surviving.saved)
+        }
+        assertTrue(selected.withInternetSchedule(restored.copy(publication = null), expired).schedule.isEmpty())
+        assertEquals(selected, selected.withInternetSchedule(restored.copy(sourceHasWithdrawals = false), expired))
+    }
+
     @Test fun `an explicit cancellation cannot fall through or resurrect cached and bundled events`() = runBlocking {
         val selected = parish(site = "https://example.org/").copy(scheduleValidFrom = "2026-11-10", scheduleValidUntil = "2026-11-15",
             schedule = listOf(ParishService("2026-11-10", "10:00", "Литургия", "liturgy")))

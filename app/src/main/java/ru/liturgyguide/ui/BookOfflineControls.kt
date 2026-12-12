@@ -1,8 +1,11 @@
 package ru.liturgyguide.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -52,14 +55,19 @@ internal fun BookDetailsButton(controls: BookOfflineControls?, isSaved: Boolean,
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Reserve the same space for every status, including at a large system font.
         val statusLines = if (LocalDensity.current.fontScale > 1.3f || maxWidth < 300.dp) 2 else 1
-        OutlinedButton(onClick = onClick, shape = MaterialTheme.shapes.medium,
-            modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { stateDescription = summary }) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("О дне и службе")
-                Text(summary, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = statusLines,
-                    maxLines = statusLines, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("book_offline_summary"))
+        Surface(onClick = onClick, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = modifier.fillMaxWidth().semantics { stateDescription = summary }) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("О дне и службе", style = MaterialTheme.typography.labelLarge)
+                    Text(summary, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = statusLines,
+                        maxLines = statusLines, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("book_offline_summary"))
+                }
+                if (statusLines == 1) Icon(Icons.AutoMirrored.Filled.ArrowForward, null,
+                    Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -1,26 +1,31 @@
 package ru.liturgyguide.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun SettingsScreen(dark: Boolean, textSize: Int, onDarkChange: (Boolean) -> Unit,
@@ -30,105 +35,145 @@ fun SettingsScreen(dark: Boolean, textSize: Int, onDarkChange: (Boolean) -> Unit
     val installedVersion = remember(context) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty().substringBefore('-')
     }
-    Scaffold(topBar = { Column(Modifier.statusBarsPadding()) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { Column(Modifier.statusBarsPadding()) {
         if (showBack) PageHeader("Настройки", onBack)
     } }, bottomBar = bottomBar) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("settings_content"), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("settings_content"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (!showBack) item {
                 Text("Настройки", Modifier.testTag("settings_title").semantics { heading() },
                     style = MaterialTheme.typography.headlineLarge.copy(localeList = LocaleList("ru"),
                         hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading))
             }
             item {
-                Text("Экран", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                    ListItem(headlineContent = { Text("Темный экран") }, supportingContent = { Text("Меньше света во время службы") },
-                        leadingContent = { Icon(Icons.Default.DarkMode, null) },
-                        trailingContent = { Switch(checked = dark, onCheckedChange = onDarkChange,
-                            modifier = Modifier.testTag("dark_switch").semantics { contentDescription = "Темный экран" }) })
-                }
-            }
-            item {
-                Text("Размер текста", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                    Column {
-                        listOf("Обычный", "Крупный", "Очень крупный").forEachIndexed { index, title ->
-                            ListItem(headlineContent = { Text(title) }, trailingContent = { RadioButton(selected = textSize == index, onClick = null) },
-                                modifier = Modifier.selectable(selected = textSize == index, role = Role.RadioButton, onClick = { onTextSizeChange(index) }).testTag("text_size_$index"))
-                            if (index < 2) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        }
+                SettingsGroup("Экран") {
+                    Row(Modifier.fillMaxWidth().toggleable(value = dark, role = Role.Switch, onValueChange = onDarkChange)
+                        .testTag("dark_switch").semantics { contentDescription = "Темный экран" }
+                        .heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.DarkMode, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("Темный экран", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Switch(checked = dark, onCheckedChange = null)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("Учитывается и размер шрифта на телефоне", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
-                Text("Тишина", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                    GuideActionRow("Не беспокоить", "Открыть настройки телефона", Icons.Default.NotificationsOff, onSoundSettings, "sound_settings")
+                SettingsGroup("Размер текста") {
+                    Column(Modifier.selectableGroup()) {
+                        listOf("Обычный", "Крупный", "Очень крупный").forEachIndexed { index, title ->
+                            Row(Modifier.fillMaxWidth().selectable(selected = textSize == index, role = Role.RadioButton,
+                                onClick = { onTextSizeChange(index) }).testTag("text_size_$index")
+                                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                RadioButton(selected = textSize == index, onClick = null)
+                                Text(title, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Пример из книги", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Господи, помилуй.", modifier = Modifier.testTag("settings_reading_sample"),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif,
+                                fontSize = (21 + textSize * 2).sp, lineHeight = (32 + textSize * 3).sp, letterSpacing = 0.sp))
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("В настройках телефона можно оставить важные звонки и будильники. После службы проверьте, нужен ли режим тишины дальше.",
+                Text("Учитывается и размер шрифта телефона.", Modifier.padding(start = 4.dp, top = 6.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                    GuideActionRow("О Феории", "Тексты, источники и возможности", Icons.Default.Info, onSources, "open_sources")
+                SettingsGroup("Тишина") {
+                    GuideActionRow("Не беспокоить", "Выбрать исключения для звонков и будильников в настройках телефона",
+                        Icons.Default.NotificationsOff, onSoundSettings, "sound_settings")
                 }
-                Text("Феория · $installedVersion", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item {
+                Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
+                    GuideActionRow("О Феории", "Расписание, тексты и ваши данные", Icons.Default.Info, onSources, "open_sources")
+                }
+                Text("Феория · $installedVersion", Modifier.padding(start = 4.dp, top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
 @Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, Modifier.padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
 fun SourcesScreen(sourceUrl: String?, contentNote: String?, onOpenUrl: (String) -> Unit, onBack: () -> Unit) {
-    Scaffold(topBar = { Column(Modifier.statusBarsPadding()) { PageHeader("О путеводителе", onBack) } }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background,
+        topBar = { Column(Modifier.statusBarsPadding()) { PageHeader("О Феории", onBack) } }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("sources_content"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 FeoriaBrand()
-                Spacer(Modifier.height(16.dp))
-                Text("Название происходит от греческого θεωρία - \"созерцание\". Феория помогает внимательнее следить за службой и понимать ее смысл.", style = MaterialTheme.typography.bodyLarge)
+                Text("Феория (θεωρία) по-гречески означает «созерцание».", Modifier.padding(top = 6.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             item {
-                Text("Понимание начинается с точных слов", style = MaterialTheme.typography.headlineLarge)
-                Spacer(Modifier.height(16.dp))
-                Text("Выберите храм, службу и дату. Феория загружает опубликованное последование и сохраняет его на телефоне. Сохраненная книга доступна без сети. Время службы берется из найденного расписания; типовое расписание не подтверждает время в вашем храме.", style = MaterialTheme.typography.bodyLarge)
+                SourceSection("Расписание храма") {
+                    Text("Время начала берётся из расписания выбранного храма. На экране храма можно открыть источник и сверить дату, здание и последние изменения.")
+                    Text("Постоянное расписание показывает, как обычно служат в этот день недели. На конкретную дату время может измениться.")
+                    Text("Если точных сведений нет, Феория предлагает текст по местному времени, календарю и прошлым неделям. Для сравнения телефон хранит записи из публикаций этого храма за последние восемь недель. Подсказка не означает, что служба точно идёт.")
+                }
             }
             item {
-                Text("Текст и объяснение", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text("Книга содержит последование источника на выбранную дату. Русский текст берется из опубликованных переводов и пока есть не для всех фрагментов: без перевода остается подписанный оригинал. Короткие объяснения Феории отделены от перевода. Источники доступны в настройках чтения. Для их открытия нужен интернет.")
-                contentNote?.let { Text("Прежнее сохраненное чтение использует сокращенный путеводитель и редакторское русское изложение. Оно доступно отдельно от новой книги.", Modifier.padding(top = 12.dp)) }
-                sourceUrl?.let { url -> TextButton(onClick = { onOpenUrl(url) }) { Text("Источник прежнего путеводителя") } }
+                SourceSection("Фото, PDF и личные отметки") {
+                    Text("Выбранная афиша распознаётся на телефоне. Вы сверяете строку с оригиналом и подтверждаете одну дату, службу и время. В приложении сохраняется только ваша отметка для этого храма.")
+                }
             }
             item {
-                Text("Как работает текстовый плеер", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text("Читайте вниз одной лентой: название части меняется вместе с текстом. Оригинал, русский и смысл сохраняют выбранный фрагмент. Автопрокрутка помогает читать в настроенном темпе, но не определяет реальное место службы. Касание или ручная прокрутка ставят ее на паузу. Уход с экрана также останавливает движение; возврат его не запускает. Найти услышанное место можно по словам или короткой попыткой микрофона")
+                SourceSection("Тексты службы") {
+                    Text("Феория загружает последование с «Азбуки веры» и дополнения церковного календаря с GitHub. Ссылки на тексты выбранной службы есть в настройках чтения.")
+                    Text("Русский текст доступен для части фрагментов. В книге указано, откуда взят перевод. Есть также переводы Феории. В разделе «Смысл» собраны краткие объяснения.")
+                    if (contentNote != null) Text("Прежний сохранённый путеводитель содержит краткий текст и редакторское русское изложение.")
+                    sourceUrl?.let { url ->
+                        TextButton(onClick = { onOpenUrl(url) }) { Text("Источник прежнего путеводителя") }
+                    }
+                }
             }
             item {
-                Text("Подсказка по звуку", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text("На совместимых телефонах можно послушать короткий фрагмент и поискать знакомую фразу. Эхо, хор и церковнославянская речь могут мешать распознаванию. Подсказку нужно сверить с тем, что происходит в храме.")
+                SourceSection("Поиск храма и сайта") {
+                    Text("Сначала поиск обращается к справочнику на телефоне. При сетевом поиске Photon и VK Maps Overpass получают запрос или приблизительный район. Без геолокации можно искать по названию и городу.")
+                    Text("Сайт прихода помогают найти карта Московской Патриархии, «Елицы», епархиальные справочники, OpenStreetMap, «Паломник» Азбуки веры, Wikipedia и Wikidata. Если в карте указана страница храма во ВКонтакте, её можно открыть отдельно.")
+                }
             }
             item {
-                Text("Ваши данные", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text("Феория использует локальное распознавание телефона и не сохраняет аудиозаписи. Микрофон включается по вашей кнопке и прекращает захват при уходе с экрана")
-                Spacer(Modifier.height(12.dp))
-                Text("Поиск сначала использует справочник телефона. Если нужен сетевой поиск, Photon и VK Maps Overpass получают поисковые слова или приблизительный район. Для поиска сайта храма используются также OpenStreetMap, Паломник Азбуки веры, Wikipedia и Wikidata. Книги загружаются с Азбуки веры, дополнение календаря на выбранную дату - с GitHub, расписания - с найденного или указанного вами сайта")
-                Spacer(Modifier.height(12.dp))
-                Text("Кэш поиска, сохраненные храмы с координатами, место чтения и настройки хранятся на телефоне. Отслеживания местоположения в фоне нет. Без разрешения на местоположение доступны поиск по названию храма или городу, ручное добавление храма и чтение")
+                SourceSection("Чтение во время службы") {
+                    Text("Автопрокрутка движется в выбранном темпе. Касание, прокрутка рукой или уход с экрана ставят её на паузу. Найти место можно по словам, а на совместимом телефоне — по короткому фрагменту звука.")
+                    Text("Микрофон включается по вашей кнопке. Телефон распознаёт звук локально, записи не сохраняются. Хор и эхо могут помешать распознать слова. Состав и темп службы уточняйте в храме.")
+                }
             }
             item {
-                Text("Живая служба может отличаться", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text("Песнопения и чтения меняются по дню, а продолжительность - по ходу службы. Темп автопрокрутки может расходиться с реальной службой. Его можно поставить на паузу и уточнить место. По вопросам участия в таинствах и местных обычаев лучше обратиться к священнику своего храма.")
+                SourceSection("Что доступно без сети") {
+                    Text("«Как проходит служба» работает сразу, даже без сети. Можно узнать часть службы по словам и посмотреть, что обычно следует дальше.")
+                    Text("На телефоне хранятся загруженные книги, место чтения, сохранённые храмы и последние полученные расписания. Проверяйте, на какие даты они действуют. Для обновления расписания и открытия ссылок нужен интернет.")
+                    Text("Личные отметки, настройки и кэш поиска также остаются на устройстве. Местоположение используется только при поиске поблизости.")
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun SourceSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.primary)
+        ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
         }
     }
 }

@@ -1,0 +1,236 @@
+package ru.liturgyguide.ui
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ru.liturgyguide.model.WorshipKind
+import ru.liturgyguide.service.ReadingClue
+import java.time.Instant
+
+@RunWith(AndroidJUnit4::class)
+class VisitFlowTest {
+    @get:Rule val compose = createComposeRule()
+    private var opened: Pair<WorshipKind, ReadingClue>? = null
+
+    private fun start(largeNight: Boolean = false) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, if (largeNight) 2f else 1f)) {
+                GuideTheme(largeNight) {
+                    TodayScreen(null, Instant.parse("2026-12-12T06:00:00Z"), null, null, null,
+                        {}, {}, { _, _, _ -> fail("An introduction cannot start reading") }, {}, {}, null,
+                        { GuideBottomBar("home", {}, {}, {}) },
+                        onReadFromClue = { _, kind, _, clue -> opened = kind to clue })
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun tap(tag: String) {
+        compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun previewIsUndatedWithoutAPublicationAndAnExplanationIsReversible() {
+        start()
+        compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("visit_preview"))
+        captureReadingScreen("27-home")
+        compose.onNodeWithTag("visit_preview").performClick()
+        compose.onNodeWithTag("visit_published").assertDoesNotExist()
+        compose.onNodeWithTag("visit_question").assertDoesNotExist()
+        compose.onNodeWithTag("visit_pick_VESPERS").assertDoesNotExist()
+        compose.onNodeWithTag("visit_walk").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        captureReadingScreen("28-prepare")
+        tap("visit_prepare")
+        compose.onNodeWithTag("visit_find").performScrollTo().assertIsDisplayed()
+        tap("visit_back")
+        tap("visit_walk")
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Общая молитва")
+        tap("visit_question")
+        compose.onNodeWithTag("visit_answer").performScrollTo().assertIsDisplayed()
+        tap("moment_next")
+        compose.onNodeWithTag("visit_answer").assertDoesNotExist()
+        tap("moment_close")
+        tap("visit_switch")
+        tap("visit_pick_VESPERS")
+        tap("visit_walk")
+        tap("moment_outline")
+        tap("moment_group_1")
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Свете тихий")
+        compose.onNodeWithTag("visit_answer").assertDoesNotExist()
+        tap("moment_outline")
+        captureReadingScreen("29-map")
+        tap("moment_group_2")
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Песнь Симеона")
+        tap("moment_close")
+        tap("visit_switch")
+        tap("visit_pick_LITURGY")
+        tap("visit_walk")
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Общая молитва")
+        tap("moment_next")
+        tap("moment_close")
+        tap("visit_close")
+        assertNull(opened)
+    }
+
+    private fun tapWord(tag: String, word: String) {
+        val node = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.first()
+        val start = layout.layoutInput.text.text.indexOf(word)
+        assertTrue(start >= 0)
+        val point = layout.getBoundingBox(start + 1).center
+        node.performTouchInput { click(point) }
+        compose.waitForIdle()
+    }
+
+    @Test fun aWordOpensInPlaceAndDoesNotAdvanceTheWalk() {
+        start()
+        compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("visit_preview"))
+        compose.onNodeWithTag("visit_preview").performClick()
+        tapWord("visit_purpose", "Евангелие")
+        compose.onNodeWithTag("word_title").assertTextEquals("Евангелие")
+        compose.onNodeWithTag("word_close").performClick()
+        tap("visit_walk")
+        captureReadingScreen("31-prayer-dialogue")
+        tapWord("prayer_call_speaker", "диакон")
+        compose.onNodeWithTag("word_title").assertTextEquals("Диакон")
+        compose.onNodeWithTag("word_close").performClick()
+        tapWord("prayer_reply", "Господи")
+        compose.onNodeWithTag("word_title").assertTextEquals("Господи, помилуй")
+        compose.onNodeWithTag("word_meaning").assertIsDisplayed()
+        captureReadingScreen("32-word")
+        compose.onNodeWithTag("word_close").performClick()
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Общая молитва")
+        tap("moment_next")
+        tap("moment_next")
+        tapWord("moment_explanation", "Вонмем")
+        compose.onNodeWithTag("word_title").assertTextEquals("Вонмем")
+        compose.onNodeWithTag("word_close").performClick()
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Апостол и Евангелие")
+        assertNull(opened)
+    }
+
+    @Test fun nightWalkWithLargeTypeKeepsTheQuestionAndMapReachable() {
+        start(largeNight = true)
+        compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("visit_preview"))
+        compose.onNodeWithTag("visit_preview").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("visit_walk").performScrollTo().assertIsDisplayed()
+        // This is the size *inside the new sheet window*, not the font scale behind it.
+        val measured = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("visit_title", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(measured) }
+        assertEquals(2f, measured.single().layoutInput.density.fontScale, .01f)
+        captureReadingScreen("36-visit-large")
+        tap("visit_prepare")
+        tap("temple_point_3")
+        compose.onNodeWithTag("temple_place").assertTextEquals("Хор")
+        captureReadingScreen("39-temple-night")
+        tap("visit_back")
+        tap("visit_switch")
+        tap("visit_pick_VIGIL")
+        tap("visit_walk")
+        tap("moment_outline")
+        captureReadingScreen("40-outline-large")
+        tap("moment_group_1")
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Шестопсалмие")
+        tap("visit_question")
+        compose.onNodeWithTag("visit_answer").performScrollTo().assertIsDisplayed()
+        tap("moment_close")
+        compose.onNodeWithTag("visit_walk").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun templeDiagramIsReachableFromHomeAndTheGuideAndKeepsItsSelection() {
+        start()
+        compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("visit_preview"))
+        compose.onNodeWithTag("visit_preview").performClick()
+        tap("visit_prepare")
+        compose.onNodeWithTag("temple_place").assertTextEquals("Царские врата")
+        (1..3).forEach {
+            compose.onNodeWithTag("temple_point_$it").assertHasClickAction().assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp).assertIsDisplayed()
+        }
+        compose.onNodeWithTag("temple_point_1").assertIsSelected()
+        captureReadingScreen("37-temple")
+        tap("temple_point_2")
+        compose.onNodeWithTag("temple_place").assertTextEquals("Амвон")
+        tapWord("temple_explanation", "Евангелие")
+        compose.onNodeWithTag("word_close").performClick()
+        compose.onNodeWithTag("temple_point_2").assertIsSelected()
+        tap("temple_point_3")
+        compose.onNodeWithTag("temple_place").assertTextEquals("Хор")
+        captureReadingScreen("38-choir")
+        tap("temple_objects")
+        compose.onNodeWithTag("temple_object_CHALICE").assertIsSelected()
+        tap("temple_object_GOSPEL")
+        compose.onNodeWithTag("temple_object_title").assertTextEquals("Евангелие")
+        tap("temple_object_CENSER")
+        compose.onNodeWithTag("temple_object_title").assertTextEquals("Кадило")
+        captureReadingScreen("49-home-objects")
+        tapWord("temple_object_explanation", "ладан")
+        compose.onNodeWithTag("word_title").assertTextEquals("Ладан")
+        compose.onNodeWithTag("word_close").performClick()
+        tap("temple_places")
+        compose.onNodeWithTag("temple_point_3").assertIsSelected()
+        tap("temple_objects")
+        compose.onNodeWithTag("temple_object_CENSER").assertIsSelected()
+        tap("visit_back")
+        tap("visit_close")
+        compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("guest_moments"))
+        compose.onNodeWithTag("guest_moments").performClick()
+        tap("moment_temple")
+        tap("temple_point_2")
+        compose.onNodeWithTag("temple_place").assertTextEquals("Амвон")
+        tap("moment_back")
+        tap("moment_hours")
+        tap("moment_pick_HOUR3")
+        compose.onNodeWithTag("moment_heading").assertTextEquals("Псалмы")
+        assertNull(opened)
+    }
+
+    @Test fun guideTextAndButtonsHaveEnoughContrastOnDayAndNightSurfaces() {
+        for (c in listOf(LightColors, DarkColors)) {
+            val pairs = listOf(c.onPrimary to c.primary, c.primary to c.primaryContainer,
+                c.onSurface to c.surface, c.onSurfaceVariant to c.surfaceContainerLow,
+                c.secondary to c.surfaceContainerLow, c.onPrimaryContainer to c.primaryContainer,
+                c.onSecondaryContainer to c.secondaryContainer, c.primary to c.surfaceContainerLow,
+                c.onSurfaceVariant to c.primaryContainer, c.secondary to c.primaryContainer)
+            for ((text, background) in pairs) {
+                val a = text.luminance()
+                val b = background.luminance()
+                val ratio = (maxOf(a,b) + .05f) / (minOf(a,b) + .05f)
+                assertTrue("$text over $background = $ratio", ratio >= 4.5f)
+            }
+        }
+    }
+
+    @Test fun firstMorningGuessCanBeCorrectedBeforeReading() {
+        start()
+        compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("guest_recognize"))
+        compose.onNodeWithTag("guest_recognize").performClick()
+        tap("observe_VOICE")
+        tap("observe_MORNING")
+        captureReadingScreen("30-morning")
+        tap("observed_THIRD_PSALM")
+        tap("reading_help_back")
+        tap("reading_help_unsure")
+        tap("compare_SIXTH_PSALM")
+        compose.onNodeWithTag("observed_moment").assertTextEquals("Псалмы")
+        assertNull(opened)
+        tap("reading_help_open")
+        assertEquals(WorshipKind.HOUR6 to ReadingClue.SIXTH_PSALM, opened)
+    }
+}

@@ -22,49 +22,49 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
-// Slightly warm grey paper reduces the large white reading area without weakening the text.
-// Every surface tier is explicit so dialogs and menus use the same quiet palette.
+// The paper, ink and warm accent recur in the reader, calendar and source sheets.
 internal val LightColors = lightColorScheme(
-    primary = Color(0xFF2C5A49), onPrimary = Color(0xFFF3F5EF),
-    primaryContainer = Color(0xFFDCE7DD), onPrimaryContainer = Color(0xFF193E2D),
-    secondary = Color(0xFF566157), onSecondary = Color(0xFFF3F5EF),
-    secondaryContainer = Color(0xFFDDE3DB), onSecondaryContainer = Color(0xFF303C32),
-    background = Color(0xFFE6E8E2), onBackground = Color(0xFF252B26),
-    surface = Color(0xFFF0F1ED), onSurface = Color(0xFF252B26),
-    surfaceDim = Color(0xFFDCDFD7), surfaceBright = Color(0xFFF0F1ED),
-    surfaceContainerLowest = Color(0xFFF4F5F1), surfaceContainerLow = Color(0xFFEAEBE6),
-    surfaceContainer = Color(0xFFE2E5DE), surfaceContainerHigh = Color(0xFFDADFD6),
-    surfaceContainerHighest = Color(0xFFD2D8CF),
-    surfaceVariant = Color(0xFFE2E5DE), onSurfaceVariant = Color(0xFF535F54),
-    outline = Color(0xFF6E796F), outlineVariant = Color(0xFFC5CEC3),
-    surfaceTint = Color(0xFF2C5A49),
-    inverseSurface = Color(0xFF303831), inverseOnSurface = Color(0xFFE6EBE1), inversePrimary = Color(0xFFA8C9B2)
+    primary = Color(0xFF155548), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE0EEE7), onPrimaryContainer = Color(0xFF123E34),
+    secondary = Color(0xFF8A472D), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF9E5D6), onSecondaryContainer = Color(0xFF622B18),
+    tertiary = Color(0xFF835828), onTertiary = Color.White,
+    background = Color(0xFFF8F6F0), onBackground = Color(0xFF212C28),
+    surface = Color(0xFFFFFEFA), onSurface = Color(0xFF212C28),
+    surfaceDim = Color(0xFFE6E2D9), surfaceBright = Color(0xFFFFFEFA),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF4F2EB),
+    surfaceContainer = Color(0xFFEDEBE3), surfaceContainerHigh = Color(0xFFE5E4DB),
+    surfaceContainerHighest = Color(0xFFDCDED4),
+    surfaceVariant = Color(0xFFE9ECE4), onSurfaceVariant = Color(0xFF505F59),
+    outline = Color(0xFF727C75), outlineVariant = Color(0xFFD8DCD2),
+    surfaceTint = Color(0xFF155548),
+    inverseSurface = Color(0xFF20352D), inverseOnSurface = Color(0xFFF3F5EF), inversePrimary = Color(0xFFA8D7C8)
 )
 internal val DarkColors = darkColorScheme(
-    primary = Color(0xFFA8C9B2), onPrimary = Color(0xFF183A27),
-    primaryContainer = Color(0xFF304C39), onPrimaryContainer = Color(0xFFD9E9D8),
-    secondary = Color(0xFFBBC8B9), onSecondary = Color(0xFF29372C),
-    secondaryContainer = Color(0xFF35463A), onSecondaryContainer = Color(0xFFDCE7D9),
-    background = Color(0xFF171B18), onBackground = Color(0xFFDDE4D9),
-    surface = Color(0xFF1F2420), onSurface = Color(0xFFDDE4D9),
-    surfaceDim = Color(0xFF171B18), surfaceBright = Color(0xFF363E37),
-    surfaceContainerLowest = Color(0xFF121613), surfaceContainerLow = Color(0xFF272E28),
-    surfaceContainer = Color(0xFF2E362F), surfaceContainerHigh = Color(0xFF363F37),
-    surfaceContainerHighest = Color(0xFF414B42),
-    surfaceVariant = Color(0xFF363F37), onSurfaceVariant = Color(0xFFB8C3B5),
-    outline = Color(0xFF909F8E), outlineVariant = Color(0xFF465448),
-    surfaceTint = Color(0xFFA8C9B2),
-    inverseSurface = Color(0xFFDDE4D9), inverseOnSurface = Color(0xFF29312B), inversePrimary = Color(0xFF2C5A49)
+    primary = Color(0xFF9DD7C6), onPrimary = Color(0xFF073B32),
+    primaryContainer = Color(0xFF1E3D35), onPrimaryContainer = Color(0xFFD6EDE4),
+    secondary = Color(0xFFEDB291), onSecondary = Color(0xFF4A2718),
+    secondaryContainer = Color(0xFF4D3024), onSecondaryContainer = Color(0xFFFDE0CD),
+    tertiary = Color(0xFFE5BB84), onTertiary = Color(0xFF3F2B14),
+    background = Color(0xFF111916), onBackground = Color(0xFFE6EBE6),
+    surface = Color(0xFF1A2521), onSurface = Color(0xFFE6EBE6),
+    surfaceDim = Color(0xFF111916), surfaceBright = Color(0xFF37443D),
+    surfaceContainerLowest = Color(0xFF0F1613), surfaceContainerLow = Color(0xFF202C27),
+    surfaceContainer = Color(0xFF283730), surfaceContainerHigh = Color(0xFF33413A),
+    surfaceContainerHighest = Color(0xFF404E46),
+    surfaceVariant = Color(0xFF333F39), onSurfaceVariant = Color(0xFFBCCAC2),
+    outline = Color(0xFF93A49C), outlineVariant = Color(0xFF3A4B44),
+    surfaceTint = Color(0xFF9DD7C6),
+    inverseSurface = Color(0xFFE2ECE5), inverseOnSurface = Color(0xFF20352D), inversePrimary = Color(0xFF155548)
 )
-// Interface typography stays quiet and familiar. Book text supplies its own serif face.
 private val GuideTypography = Typography(
     displaySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp),
-    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 36.sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 34.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 30.sp),
+    headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 36.sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 34.sp),
+    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 30.sp),
     // Only overlong words in Russian UI headings are hyphenated. Body styles are also
     // used by Church Slavonic prayers and must not inherit a Russian dictionary.
-    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp,
+    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp,
         localeList = LocaleList("ru"), hyphens = Hyphens.Auto, lineBreak = LineBreak.Simple),
     titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 18.sp, lineHeight = 25.sp),
     titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 23.sp),
@@ -93,7 +93,7 @@ fun GuideTheme(dark: Boolean, content: @Composable () -> Unit) {
     }
     MaterialTheme(
         colorScheme = colors, typography = GuideTypography,
-        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp)),
+        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp)),
         content = content
     )
 }

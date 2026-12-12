@@ -9,6 +9,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
@@ -22,6 +26,7 @@ import ru.liturgyguide.model.Parish
 import ru.liturgyguide.model.ServiceBook
 import ru.liturgyguide.model.ServiceBookKey
 import ru.liturgyguide.model.WorshipKind
+import ru.liturgyguide.service.ReadingClue
 import ru.liturgyguide.service.book.*
 
 private enum class AcceptedEditionAction { CHECK, DOWNLOAD, OPEN_NEW }
@@ -34,7 +39,7 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
     onOpenUrl: (String) -> Unit, onRequestChanged: (ServiceBookKey) -> Unit = {}, parish: Parish? = null,
     route: BookRoute? = null, onRouteChanged: (BookRoute) -> Boolean = { false },
     dedicationServices: BookDedicationServices? = null, isRouteCurrent: ((BookRoute) -> Boolean)? = null,
-    onOpenCommonLiturgy: () -> Unit) {
+    readingClue: ReadingClue? = null, onOpenCommonLiturgy: () -> Unit) {
     val ownParish = parish?.takeIf { it.id == parishId }
     val scope = rememberCoroutineScope()
     // AppNavigation owns managed routes. Direct standalone readers retain their existing API.
@@ -637,7 +642,7 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                 onReadBase = { acknowledgedMismatch = mismatchIdentity })
         } else BookReaderScreen(loaded, parishId, readingStore, textSize, onBack, onOpenUrl,
             onChooseVersion = { changeRequest(it, savedCurrentPart = false) }, onSettings = onSettings,
-            journeyContext = journey,
+            journeyContext = journey, readingClue = readingClue,
             onChoosePart = { selectPart(it, savedCurrentPart = true) },
             onChooseJourneyVersion = { changeRequest(it, savedCurrentPart = true) },
             searchCorpusLoader = if (journey != null && journey.parts.size > 1 && ownedRoute != null) {
@@ -667,18 +672,19 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
     } else Scaffold(containerColor = MaterialTheme.colorScheme.surface,
         topBar = { Column(Modifier.statusBarsPadding()) { PageHeader(requested.worship.title, onBack) } }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (result == null) {
-                    CircularProgressIndicator(Modifier.size(32.dp))
-                    Text(progress.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("book_loading"))
-                    Text("Сохраним текст для чтения без сети", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(progress.label, style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.testTag("book_loading").semantics { liveRegion = LiveRegionMode.Polite })
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (acceptedRecovery != null) {
                     Text(if (acceptedRecovery == BookReadingLookup.Unreadable) "Сохраненное место недоступно"
                         else "Сохраненная редакция недоступна", style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.testTag("book_accepted_edition_missing"))
+                        modifier = Modifier.testTag("book_accepted_edition_missing").semantics { heading() })
                     Text((result as? BookLoadResult.Failed)?.message.orEmpty(), style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.testTag("book_load_error"))
+                    GuideMomentAction(requested.worship, readingClue)
                     if (journey?.isHoursLiturgyTexts == true) BookJourneyParts(journey, requested,
                         { selectPart(it, savedCurrentPart = false) }, "book_failed_parts", refreshing)
                     if (acceptedCandidate != null && ownedRoute?.pendingDedication == null) {
@@ -711,9 +717,10 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                             modifier = Modifier.testTag("book_accepted_recovery_warning"))
                     }
                 } else {
-                    Text("Текст пока не загружен", style = MaterialTheme.typography.headlineSmall)
+                    Text("Текст пока не загружен", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                     Text((result as? BookLoadResult.Failed)?.message.orEmpty(), style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.testTag("book_load_error"))
+                    GuideMomentAction(requested.worship, readingClue)
                     if (journey?.isHoursLiturgyTexts == true) BookJourneyParts(journey, requested,
                         { selectPart(it, savedCurrentPart = false) }, "book_failed_parts", refreshing)
                     Button(onClick = { result = null; retry++ }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Попробовать еще раз") }

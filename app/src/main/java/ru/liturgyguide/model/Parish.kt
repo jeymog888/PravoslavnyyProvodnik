@@ -8,6 +8,7 @@ data class Parish(
     val scheduleValidUntil: String, val schedule: List<ParishService>,
     val scheduleCoverage: String, val scheduleNote: String,
     val latitude: Double? = null, val longitude: Double? = null,
-    val scheduleKnownPartial: Boolean = false
+    val scheduleKnownPartial: Boolean = false,
+    val vkUrl: String? = null
 )
 data class ParishService(val date: String, val time: String, val title: String, val kind: String)

@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,12 +23,20 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Church
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Subway
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -39,7 +48,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -47,6 +59,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.liturgyguide.service.ChurchLocator
 import ru.liturgyguide.service.ChurchLocationSource
@@ -184,9 +197,13 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val scroll = rememberLazyListState()
+    val queryFocus = remember { FocusRequester() }
+    val controlsOffscreen by remember { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
+    var focusAfterScroll by remember { mutableStateOf(false) }
     var nameFilter by rememberSaveable { mutableStateOf("") }
     var pendingPermission by remember { mutableStateOf<Int?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var draftCity by rememberSaveable { mutableStateOf("") }
     val manualDraft = rememberSaveableStateHolder()
 
     fun cancelSearch(clear: Boolean = false) {
@@ -194,6 +211,16 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
         state.cancel(if (clear) null else "Поиск остановлен. Можно попробовать снова или выбрать храм вручную", clear)
     }
     fun cancelImport() { onSelectionCancelled(); adding = false; manualDraft.removeState("manual_church") }
+    fun startManualEntry() {
+        draftCity = state.cityName.ifBlank { if (mode == ChurchSearchMode.CITY) query.trim() else "" }
+        // Preserve the shortlist and its filter when a person backs out of the form.
+        // Cancel any unfinished request so it cannot change the background unexpectedly.
+        if (state.busy != null) cancelSearch(clear = true)
+        focus.clearFocus()
+        keyboard?.hide()
+        manualDraft.removeState("manual_church")
+        adding = true
+    }
     fun leave() { onSelectionCancelled(); cancelSearch(); onBack() }
     fun locate(token: Int) {
         if (!state.current(token)) return
@@ -216,11 +243,11 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
             }
         }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val token = pendingPermission
         pendingPermission = null
         if (token != null && state.current(token)) {
-            if (result.values.any { it }) locate(token)
+            if (granted) locate(token)
             else state.locationFailed(token, LocationFailure.PERMISSION)
         }
     }
@@ -228,7 +255,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
         focus.clearFocus(); keyboard?.hide(); nameFilter = ""; pendingPermission = null; locator.stop()
         val token = state.beginLocation(::startNearby)
         if (locator.hasPermission()) locate(token)
-        else { pendingPermission = token; permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }
+        else { pendingPermission = token; permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
     }
     fun submitSearch() {
         if (query.trim().length < 2 || state.busy != null) return
@@ -238,6 +265,14 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     fun changeMode(value: ChurchSearchMode) {
         if (value != mode) { cancelSearch(clear = true); nameFilter = ""; onModeChange(value) }
         scope.launch { scroll.animateScrollToItem(0) }
+    }
+    fun editSearch() {
+        focus.clearFocus()
+        if (state.busy != null) cancelSearch(clear = true)
+        scope.launch {
+            scroll.scrollToItem(0)
+            focusAfterScroll = true
+        }
     }
     DisposableEffect(state, locator, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -257,12 +292,19 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         GuideSheetSystemBars()
         manualDraft.SaveableStateProvider("manual_church") {
-            SavedChurchForm(onCancel = ::cancelImport, onSave = { record ->
+            SavedChurchForm(onCancel = ::cancelImport, suggestedCity = draftCity, onSave = { record ->
                 onSave(record) { adding = false; manualDraft.removeState("manual_church"); onQueryChange("") }
             })
         }
     }
-    val savedMatches = remember(savedChurches, query, favorites) { ChurchDirectory.search(savedChurches, query, favorites).take(6) }
+    val savedMatches = remember(savedChurches, query, favorites) {
+        ChurchDirectory.search(savedChurches, query, favorites)
+            .sortedBy { when {
+                it.id in favorites -> 0
+                it.id.startsWith("custom:") || it.id.startsWith("osm:") -> 1
+                else -> 2
+            } }.take(6)
+    }
     // Once a search answers, its results replace the initial preview instead of appearing
     // below six tall saved rows. Empty/failed searches keep the saved path available.
     val showSavedPreview = state.busy == null && state.cities?.items.isNullOrEmpty() &&
@@ -271,6 +313,26 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
     // The preview is limited to six rows; the identity check must include the whole directory.
     // Reimporting a sparse map record could erase its saved website and invalidate its schedule cache.
     val savedById = remember(savedChurches) { savedChurches.associateBy { it.id } }
+    val previewQuery = query.trim().takeIf {
+        mode == ChurchSearchMode.NAME && it.length >= 3 && state.busy == null && state.message == null &&
+            state.cities == null && state.churches == null && !adding
+    }.orEmpty()
+    var suggestions by remember(discovery, previewQuery) { mutableStateOf(emptyList<DiscoveredChurch>()) }
+    LaunchedEffect(discovery, previewQuery) {
+        if (previewQuery.isNotEmpty() && discovery is CatalogPlaceDiscovery) {
+            delay(350)
+            suggestions = discovery.suggestPlaces(previewQuery)
+        }
+    }
+    val preview = suggestions.filterNot { KnownChurchIdentity.existingFor(it, savedById)?.id in visibleSavedIds }
+    fun choosePlace(place: DiscoveredChurch) {
+        focus.clearFocus()
+        keyboard?.hide()
+        val saved = KnownChurchIdentity.existingFor(place, savedById)
+        val selection = if (saved != null && onSelectSaved != null) onSelectSaved(saved.id) { onQueryChange("") }
+            else place.toSavedChurch()?.let { record -> onSave(record) { onQueryChange("") } } ?: ChurchSelectionResult.FAILED
+        if (selection == ChurchSelectionResult.FAILED || selection == ChurchSelectionResult.STALE) state.invalidSelection()
+    }
     LaunchedEffect(state, state.resultVersion) {
         // A large-font search form may fill the viewport. Bring the response (including
         // loading, permission errors and an empty result) into view after an explicit search.
@@ -281,32 +343,45 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
         else scroll.scrollToItem(0)
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.surface,
-        topBar = { Column(Modifier.statusBarsPadding()) { PageHeader("Найти храм", ::leave) } }) { padding ->
+        topBar = {
+            Column(Modifier.statusBarsPadding()) {
+                PageHeader("Найти храм", ::leave) {
+                    if (controlsOffscreen) IconButton(onClick = ::editSearch, modifier = Modifier.testTag("discovery_edit_query")) {
+                        Icon(Icons.Default.Search, "Изменить запрос")
+                    }
+                    IconButton(onClick = ::startManualEntry) { Icon(Icons.Default.Add, "Добавить храм вручную") }
+                }
+            }
+        }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).navigationBarsPadding().imePadding().testTag("discovery_content"), state = scroll,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(key = "search_controls") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LaunchedEffect(focusAfterScroll) {
+                    if (focusAfterScroll) {
+                        queryFocus.requestFocus()
+                        keyboard?.show()
+                        focusAfterScroll = false
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ChurchSearchModePicker(mode) { value -> changeMode(value) }
                     OutlinedTextField(query, { value ->
                         if (value != query) { cancelSearch(clear = true); onQueryChange(value.take(DefaultPlaceDiscovery.MAX_QUERY_LENGTH)); nameFilter = "" }
                     }, label = { Text(if (mode == ChurchSearchMode.NAME) "Храм или адрес" else "Город или село") },
-                        placeholder = { if (mode == ChurchSearchMode.NAME) Text("Сретенский монастырь, Москва") }, singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        placeholder = { Text(if (mode == ChurchSearchMode.NAME) "Храм, улица или метро" else "Например, Торжок") }, singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { cancelSearch(clear = true); onQueryChange("") }) {
+                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = {
+                            cancelSearch(clear = true)
+                            nameFilter = ""
+                            onQueryChange("")
+                            queryFocus.requestFocus()
+                            keyboard?.show()
+                        }) {
                             Icon(Icons.Default.Close, "Очистить поисковый запрос")
-                        } }, modifier = Modifier.fillMaxWidth().testTag("discovery_query"))
-                    // A local function reference compares equal across captured mode changes.
-                    // Keep the current mode in the callback passed to remembered chip actions.
-                    ChurchSearchModePicker(mode) { value -> changeMode(value) }
-                    Button(onClick = ::submitSearch, enabled = query.trim().length >= 2 && state.busy == null,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("discovery_submit")) {
-                        Icon(Icons.Default.Search, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
-                        Text(if (mode == ChurchSearchMode.NAME) "Найти" else "Найти город")
-                    }
-                    OutlinedButton(onClick = ::startNearby, enabled = state.busy == null, shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discovery_nearby")) {
-                        Icon(Icons.Default.MyLocation, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)); Text("Рядом со мной")
-                    }
+                        } }, modifier = Modifier.fillMaxWidth().focusRequester(queryFocus).testTag("discovery_query"))
+                    DiscoverySearchActions(mode, query.trim().length >= 2, state.busy == null, ::submitSearch, ::startNearby)
                 }
             }
             if (state.busy != null) item(key = "search_loading") {
@@ -321,13 +396,20 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
             state.message?.let { message -> item(key = "search_message") {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.small) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(message, modifier = Modifier.testTag("discovery_message"), style = MaterialTheme.typography.bodyMedium)
+                        Text(message, modifier = Modifier.testTag("discovery_message").semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodyMedium)
                         if (state.locationFailure == LocationFailure.DISABLED) Button(onClick = {
                             runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.onFailure {
                                 state.cancel("Не удалось открыть настройки телефона. Можно найти храм по названию")
                             }
                         }, modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_location_settings")) { Text("Включить местоположение") }
                         if (state.canRetry) OutlinedButton(onClick = { state.retry() }, modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_retry")) { Text("Повторить поиск") }
+                        if (state.locationFailure != null) TextButton(onClick = {
+                            changeMode(ChurchSearchMode.NAME)
+                            editSearch()
+                        }, modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_without_location")) {
+                            Text("Найти по названию")
+                        }
                     }
                 }
             } }
@@ -343,7 +425,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                     if (result.items.isEmpty()) Text("Уточните название или добавьте храм вручную", style = MaterialTheme.typography.bodyMedium)
                 }
                 items(result.items, key = { "city:${it.id}" }) { city ->
-                    DiscoveryRow(city.name, subtitles.getValue(city.id), "discovery_city_${city.id}") {
+                    DiscoveryRow(city.name, subtitles.getValue(city.id), "discovery_city_${city.id}", icon = Icons.Outlined.LocationOn) {
                         focus.clearFocus(); keyboard?.hide(); nameFilter = ""
                         state.searchChurches(city.center, listOf(city.name, city.region).filter(String::isNotBlank).distinct().joinToString(" · "), city.name)
                     }
@@ -352,11 +434,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
             state.churches?.let { result ->
                 val byName = result.provider in setOf(DiscoveryProvider.PHOTON, DiscoveryProvider.LOCAL_CATALOG) && result.queryCenter == null
                 val nearbyByName = result.provider == DiscoveryProvider.PHOTON && result.queryCenter != null
-                val filtered = result.items.filter { church ->
-                    val needle = nameFilter.trim().lowercase(Locale.ROOT).replace('ё', 'е')
-                    (church.name + " " + church.address).lowercase(Locale.ROOT).replace('ё', 'е').contains(needle)
-                }.filterNot { nameFilter.isBlank() && onSelectSaved != null &&
-                    KnownChurchIdentity.existingFor(it, savedById)?.id in visibleSavedIds }
+                val filtered = filterChurchResults(result.items, nameFilter)
                 if (result.landmarkChoices.isNotEmpty()) {
                     val subtitles = discoveryChoiceSubtitles(result.landmarkChoices.map { landmark ->
                         DiscoveryPlaceLabel(landmark.id, landmark.name, discoveryPlaceContext(
@@ -371,7 +449,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                         }
                     }
                     items(result.landmarkChoices, key = { "landmark:${it.id}" }) { landmark ->
-                        DiscoveryRow(landmark.name, subtitles.getValue(landmark.id), "discovery_landmark_${landmark.id}") {
+                        DiscoveryRow(landmark.name, subtitles.getValue(landmark.id), "discovery_landmark_${landmark.id}", icon = Icons.Outlined.Subway) {
                             focus.clearFocus(); keyboard?.hide(); nameFilter = ""
                             state.searchChurches(landmark.center, landmark.label, landmark.city,
                                 DefaultPlaceDiscovery.LANDMARK_RADIUS_METERS, landmark = landmark, churchQuery = result.landmarkChurchQuery)
@@ -390,8 +468,14 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                                 else -> "discovery_area"
                             }))
                         CacheNotice(result.cacheStatus, result.fetchedAtEpochMillis)
-                        if (!byName && (result.items.size > 5 || nameFilter.isNotBlank())) OutlinedTextField(nameFilter, { nameFilter = it.take(160) },
-                            label = { Text("Название среди найденных") }, singleLine = true,
+                        if (result.items.size > 5 || nameFilter.isNotBlank()) OutlinedTextField(nameFilter, { nameFilter = it.take(160) },
+                            label = { Text("Уточнить в списке") }, placeholder = { Text("Храм или улица") }, singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
+                            trailingIcon = { if (nameFilter.isNotEmpty()) IconButton(onClick = { nameFilter = "" }) {
+                                Icon(Icons.Default.Close, "Очистить фильтр")
+                            } },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); keyboard?.hide() }),
                             modifier = Modifier.fillMaxWidth().testTag("discovery_name_filter"))
                     }
                 }
@@ -408,38 +492,34 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                             Text(notice, style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.testTag("discovery_result_notice"))
                         }
-                        Text(if (visibleSavedIds.isNotEmpty()) "Выберите сохраненный храм ниже или уточните поиск"
-                            else "Уточните город или добавьте храм вручную", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                items(filtered, key = { "network:${it.id}" }) { church ->
-                    val location = listOf(church.city.takeUnless { it.isNotBlank() && church.address.startsWith(it) }.orEmpty(),
-                        church.region, church.country, church.address).filter(String::isNotBlank).distinct().joinToString(" · ")
-                    DiscoveryRow(church.name, location, "discovery_church_${church.id}") {
-                        focus.clearFocus(); keyboard?.hide()
-                        val saved = KnownChurchIdentity.existingFor(church, savedById)
-                        val selection = if (saved != null && onSelectSaved != null) {
-                            onSelectSaved(saved.id) { onQueryChange("") }
+                        if (nameFilter.isNotBlank()) {
+                            TextButton(onClick = { nameFilter = ""; focus.clearFocus(); keyboard?.hide() },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_clear_filter")) {
+                                Text("Показать весь список")
+                            }
+                        } else if (visibleSavedIds.isNotEmpty()) {
+                            Text("Выберите сохранённый храм ниже или уточните поиск", style = MaterialTheme.typography.bodyMedium)
                         } else {
-                            church.toSavedChurch()?.let { record -> onSave(record) { onQueryChange("") } }
-                                ?: ChurchSelectionResult.FAILED
+                            TextButton(onClick = ::editSearch, modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_refine")) {
+                                Text(if (byName) "Уточнить название или город" else "Изменить запрос")
+                            }
                         }
-                        if (selection == ChurchSelectionResult.FAILED || selection == ChurchSelectionResult.STALE) state.invalidSelection()
                     }
                 }
-            }
-            if (showSavedPreview && onSelectSaved != null && mode == ChurchSearchMode.NAME && query.isNotBlank() && savedMatches.isEmpty() &&
-                state.churches == null) item(key = "saved_empty") {
-                Text("В сохраненных храмах совпадений нет", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("discovery_saved_empty"))
+                val labels = churchResultLabels(filtered)
+                val names = filtered.groupingBy { it.name.trim().lowercase(Locale.ROOT) }.eachCount()
+                items(filtered, key = { "network:${it.id}" }) { church ->
+                    val showMap = church.address.isBlank() || names.getValue(church.name.trim().lowercase(Locale.ROOT)) > 1
+                    DiscoveryChurchRow(church, labels.getValue(church.id), "discovery_church_${church.id}", showMap, onOpenUrl, ::choosePlace)
+                }
             }
             if (showSavedPreview && savedMatches.isNotEmpty() && onSelectSaved != null) {
                 item(key = "saved_heading") {
-                    Text(if (query.isBlank()) "Доступны без сети" else "Сохраненные совпадения", style = MaterialTheme.typography.titleMedium,
+                    Text(if (query.isBlank()) "На этом телефоне" else "Сохранённые храмы", style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(top = 12.dp).semantics { heading() })
                 }
                 items(savedMatches, key = { "saved:${it.id}" }) { saved ->
-                    DiscoveryRow(saved.shortName, listOf(saved.city, saved.address).filter(String::isNotBlank).distinct().joinToString(" · "), "discovery_saved_${saved.id}",
+                    DiscoveryRow(saved.shortName, churchAddressLabel(saved.city, saved.address), "discovery_saved_${saved.id}",
                         trailing = {
                             if (onToggleFavorite != null) IconButton(onClick = { onToggleFavorite(saved.id) },
                                 modifier = Modifier.size(48.dp).testTag("favorite_${saved.id}")) {
@@ -454,20 +534,37 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                     }
                 }
             }
+            if (preview.isNotEmpty()) {
+                item(key = "catalog_preview_heading") {
+                    Text("В каталоге на телефоне", style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+                }
+                val labels = churchResultLabels(preview)
+                items(preview, key = { "preview:${it.id}" }) { place ->
+                    DiscoveryChurchRow(place, labels.getValue(place.id), "discovery_suggestion_${place.id}",
+                        showMap = place.address.isBlank() || preview.count { it.name.equals(place.name, true) } > 1,
+                        onOpenUrl = onOpenUrl, onChoose = ::choosePlace)
+                }
+            }
+            if (showSavedPreview && onSelectSaved != null && mode == ChurchSearchMode.NAME && query.isNotBlank() && savedMatches.isEmpty() &&
+                state.churches == null) item(key = "saved_empty") {
+                Text("В сохраненных храмах совпадений нет", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("discovery_saved_empty"))
+            }
             item(key = "manual_and_sources") {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     HorizontalDivider()
-                    TextButton(onClick = {
-                        cancelSearch(clear = true); focus.clearFocus(); keyboard?.hide(); manualDraft.removeState("manual_church"); adding = true
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discovery_manual")) {
+                    TextButton(onClick = ::startManualEntry, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discovery_manual")) {
                         Icon(Icons.Default.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)); Text("Добавить храм вручную")
                     }
                     TextButton(onClick = {
                         val mapQuery = if (mode == ChurchSearchMode.NAME && query.isNotBlank()) query.trim() else "православный храм " + query.trim()
                         onOpenUrl("geo:0,0?q=" + Uri.encode(mapQuery))
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discovery_maps")) { Text("Посмотреть в картах") }
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("discovery_maps")) {
+                        Icon(Icons.Outlined.Map, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)); Text("Посмотреть в картах")
+                    }
                     Text(DefaultPlaceDiscovery.ATTRIBUTION, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Для поиска в интернете отправляется название или район местоположения. Поиск в каталоге на телефоне работает без сети", style = MaterialTheme.typography.bodySmall,
+                    Text("Сначала ищем в каталоге на телефоне. Если совпадений нет, в интернет отправляется запрос или примерный район поиска.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("discovery_privacy"))
                     TextButton(onClick = { onOpenUrl(DefaultPlaceDiscovery.COPYRIGHT_URL) }, modifier = Modifier.heightIn(min = 48.dp).testTag("discovery_attribution")) { Text("Об источнике данных") }
                 }
@@ -477,7 +574,25 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
 }
 
 @Composable
-private fun DiscoveryRow(title: String, subtitle: String, tag: String,
+private fun DiscoveryChurchRow(church: DiscoveredChurch, location: String, tag: String, showMap: Boolean,
+    onOpenUrl: (String) -> Unit, onChoose: (DiscoveredChurch) -> Unit) {
+    val mapAction: (@Composable () -> Unit)? = if (showMap) {
+        {
+            IconButton(onClick = { onOpenUrl(church.sourceUrl) }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Map, "Показать на карте: ${church.name}", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    } else null
+    DiscoveryRow(church.name, location, tag, trailing = mapAction) { onChoose(church) }
+}
+
+private fun churchResultLabels(churches: List<DiscoveredChurch>) = discoveryChoiceSubtitles(churches.map { church ->
+    val location = discoveryPlaceContext(listOf(churchAddressLabel(church.city, church.address), church.region), church.country, church.center)
+    DiscoveryPlaceLabel(church.id, church.name, location, church.center)
+})
+
+@Composable
+private fun DiscoveryRow(title: String, subtitle: String, tag: String, icon: ImageVector = Icons.Outlined.Church,
     trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -485,17 +600,70 @@ private fun DiscoveryRow(title: String, subtitle: String, tag: String,
             // Selection and favorite are separate touch targets. A star must never
             // choose another church or trigger the reading-reset confirmation.
             Row(Modifier.weight(1f).heightIn(min = 64.dp).clickable(onClick = onClick).semantics { role = Role.Button }
-                .testTag(tag).padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                .testTag(tag).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (LocalDensity.current.fontScale < 1.4f) {
+                    Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
-                Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall)
+                    if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (trailing == null && LocalDensity.current.fontScale < 1.4f) Icon(Icons.Default.ChevronRight, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             trailing?.invoke()
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+private val churchWordSeparator = Regex("[^\\p{L}\\p{N}]+")
+
+/** Match words in any order across the name, town and street, without a second request. */
+internal fun filterChurchResults(items: List<DiscoveredChurch>, query: String): List<DiscoveredChurch> {
+    val parts = query.lowercase(Locale.ROOT).replace('ё', 'е').split(churchWordSeparator).filter(String::isNotBlank)
+    if (parts.isEmpty()) return items
+    return items.filter { church ->
+        val searchable = "${church.name} ${church.city} ${church.address} ${church.region}".lowercase(Locale.ROOT).replace('ё', 'е')
+        parts.all(searchable::contains)
+    }
+}
+
+internal fun churchAddressLabel(city: String, address: String): String {
+    val addressParts = address.split(',').map(String::trim)
+    if (city.isBlank() || city.split(',').all { part -> addressParts.any { it.equals(part.trim(), ignoreCase = true) } })
+        return address.trim()
+    return listOf(city.trim(), address.trim()).filter(String::isNotBlank).joinToString(" · ")
+}
+
+@Composable
+private fun DiscoverySearchActions(mode: ChurchSearchMode, validQuery: Boolean, idle: Boolean,
+    submit: () -> Unit, nearby: () -> Unit) {
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    @Composable fun search(modifier: Modifier) {
+        Button(onClick = submit, enabled = validQuery && idle, shape = MaterialTheme.shapes.medium,
+            modifier = modifier.heightIn(min = 48.dp).testTag("discovery_submit")) {
+            Text(if (mode == ChurchSearchMode.NAME) "Найти" else "Найти город")
+        }
+    }
+    @Composable fun location(modifier: Modifier) {
+        TextButton(onClick = nearby, enabled = idle, modifier = modifier.heightIn(min = 48.dp).testTag("discovery_nearby")) {
+            Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Рядом со мной")
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (largeText || maxWidth < 300.dp) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            search(Modifier.fillMaxWidth()); location(Modifier.fillMaxWidth())
+        }
+        else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            search(Modifier.weight(1f))
+            location(Modifier.weight(1.15f))
+        }
     }
 }
 
@@ -520,7 +688,8 @@ internal fun DiscoveredChurch.toSavedChurch(): SavedChurchRecord? {
     // The center of a search area is not evidence that every nearby church is in that city.
     return SavedChurchCodec.validated(SavedChurchRecord(id, clean(name), clean(city),
         clean(address), churchTimezone, center.latitude, center.longitude,
-        origin = SavedChurchOrigin.OPEN_STREET_MAP, website = website.orEmpty(), sourceUrl = sourceUrl))
+        origin = SavedChurchOrigin.OPEN_STREET_MAP, website = website.orEmpty(), sourceUrl = sourceUrl,
+        phone = phone, vkUrl = vkUrl))
 }
 
 private fun discoveryError(reason: DiscoveryFailure): String = when (reason) {
@@ -560,9 +729,15 @@ private fun ChurchSearchModePicker(mode: ChurchSearchMode, onChange: (ChurchSear
             measurer.measure(it, style, constraints = Constraints(maxWidth = textWidth)).lineCount > 1
         }
         @Composable fun choice(value: ChurchSearchMode, label: String, tag: String, modifier: Modifier) {
-            FilterChip(selected = mode == value, onClick = { onChange(value) },
-                label = { Text(label, style = style, modifier = Modifier.testTag("${tag}_label")) },
-                modifier = modifier.heightIn(min = 48.dp).testTag(tag))
+            val active = mode == value
+            Surface(onClick = { onChange(value) }, shape = MaterialTheme.shapes.small,
+                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier.heightIn(min = 48.dp).testTag(tag).semantics { role = Role.Tab; selected = active }) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    Text(label, style = style, modifier = Modifier.testTag("${tag}_label"))
+                }
+            }
         }
         if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             choice(ChurchSearchMode.NAME, "По названию", "discovery_mode_name", Modifier.fillMaxWidth())

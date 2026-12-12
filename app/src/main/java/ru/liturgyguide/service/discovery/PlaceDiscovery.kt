@@ -56,8 +56,27 @@ data class DiscoveredChurch(
     val sourceUrl: String,
     val kind: DiscoveredPlaceKind = if (isChapel) DiscoveredPlaceKind.CHAPEL else DiscoveredPlaceKind.WORSHIP_PLACE,
     val region: String = "",
-    val country: String = ""
+    val country: String = "",
+    val phone: String = "",
+    val vkUrl: String? = null
 )
+
+/** Contact details belong to the selected map object; malformed optional tags must not hide the place. */
+internal object MapContacts {
+    private val dialable = Regex("""\+?[0-9][0-9() .\p{Pd}]*""")
+    private val vkPage = Regex("""(?:(?:https?://)?(?:www\.|m\.)?vk\.(?:com|ru)/)?([A-Za-z0-9_][A-Za-z0-9._-]{0,99})/?""", RegexOption.IGNORE_CASE)
+
+    fun phone(vararg fields: String): String = fields.asSequence()
+        .filter { it.length <= 512 && it.none(Char::isISOControl) }
+        .flatMap { it.splitToSequence(';') }.map { it.trim().replace('\u00a0', ' ') }
+        .firstOrNull { it.length <= 60 && it.count(Char::isDigit) in 7..15 && dialable.matches(it) }.orEmpty()
+
+    fun vk(raw: String?): String? {
+        val value = raw?.trim()?.takeIf { it.length in 1..160 } ?: return null
+        val slug = vkPage.matchEntire(value)?.groupValues?.get(1) ?: return null
+        return "https://vk.com/$slug"
+    }
+}
 
 /** A map category is not a denomination or a published service schedule. */
 enum class DiscoveredPlaceKind { CHURCH, CHAPEL, MONASTERY, WORSHIP_PLACE }
@@ -479,7 +498,8 @@ internal object DiscoveryJson {
                     tags.string("amenity") == "monastery" -> DiscoveredPlaceKind.MONASTERY
                     chapel -> DiscoveredPlaceKind.CHAPEL
                     else -> DiscoveredPlaceKind.CHURCH
-                })
+                }, phone = MapContacts.phone(tags.string("contact:phone"), tags.string("phone"), tags.string("contact:mobile")),
+                vkUrl = MapContacts.vk(tags.string("contact:vk")))
         }.getOrNull() }.distinctBy { it.id }.sortedBy { center.distanceMeters(it.center) }
     }
 

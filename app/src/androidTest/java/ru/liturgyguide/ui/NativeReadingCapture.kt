@@ -1,0 +1,59 @@
+package ru.liturgyguide.ui
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+
+/**
+ * Opt-in diagnostics on an isolated preview emulator only. Compose captureToImage omits
+ * separate dialog windows, the system bars and the keyboard. Capture the full display
+ * only when Android reports this preview as the foreground application.
+ */
+internal fun captureReadingScreen(name: String) {
+    if (InstrumentationRegistry.getArguments().getString("feoriaScreens") != "1") return
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val context = instrumentation.targetContext
+    require(context.packageName == "ru.liturgyguide.preview")
+    require(name.matches(Regex("[a-z0-9-]+")))
+    val automation = instrumentation.uiAutomation
+    instrumentation.waitForIdleSync()
+    SystemClock.sleep(450)
+    fun previewIsForeground() =
+        automation.rootInActiveWindow?.packageName?.toString() == context.packageName
+    check(previewIsForeground()) { "Preview lost focus before $name" }
+    // The test surface can reach idle while a dialog's first frame is still pending.
+    // Sample only the preview interior, avoiding the system clock and navigation bar.
+    fun hasContent(bitmap: Bitmap): Boolean {
+        val sample = if (bitmap.config == Bitmap.Config.HARDWARE)
+            checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) else bitmap
+        try {
+            val background = sample.getPixel(sample.width / 2, sample.height / 2)
+            var changed = 0
+            for (row in 4..36) for (col in 2..18) {
+                if (sample.getPixel(sample.width * col / 20, sample.height * row / 40) != background)
+                    if (++changed >= 6) return true
+            }
+            return false
+        } finally { if (sample !== bitmap) sample.recycle() }
+    }
+    fun capture(): Bitmap {
+        repeat(5) {
+            check(previewIsForeground()) { "Preview lost focus before $name" }
+            val frame = checkNotNull(automation.takeScreenshot())
+            if (hasContent(frame)) return frame
+            frame.recycle()
+            SystemClock.sleep(160)
+        }
+        error("No content in preview for $name")
+    }
+    val image = capture()
+    try {
+        check(previewIsForeground()) { "Preview lost focus during $name" }
+        val dir = File(context.filesDir, "reading-screens")
+        check(dir.isDirectory || dir.mkdirs())
+        File(dir, "$name.png").outputStream().use { out ->
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, out))
+        }
+    } finally { image.recycle() }
+}

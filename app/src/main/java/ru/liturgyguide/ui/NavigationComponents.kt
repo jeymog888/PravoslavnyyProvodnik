@@ -9,6 +9,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Church
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,8 +31,8 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun GuideBottomBar(selected: String, onHome: () -> Unit, onChurch: () -> Unit, onSettings: () -> Unit) {
-    val destinations = listOf(Triple("home", "Служба", Icons.Default.MenuBook),
-        Triple("church", "Храм", Icons.Default.Place), Triple("settings", "Настройки", Icons.Default.Tune))
+    val destinations = listOf(Triple("home", "Служба", Icons.Outlined.AutoStories),
+        Triple("church", "Храм", Icons.Outlined.Church), Triple("settings", "Настройки", Icons.Outlined.Tune))
     val labelStyle = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp,
         localeList = LocaleList("ru"), hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph)
     val measurer = rememberTextMeasurer()
@@ -52,7 +55,7 @@ fun GuideBottomBar(selected: String, onHome: () -> Unit, onChurch: () -> Unit, o
                 @Composable
                 fun marker() {
                     Box(Modifier.background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 4.dp)) {
                         Icon(icon, null, Modifier.testTag("nav_${id}_icon"), tint = foreground)
                     }
                 }
@@ -63,7 +66,7 @@ fun GuideBottomBar(selected: String, onHome: () -> Unit, onChurch: () -> Unit, o
                         Text(title, Modifier.weight(1f), style = labelStyle, color = foreground)
                     }
                 } else {
-                    Column(target.heightIn(min = 80.dp).padding(horizontal = 6.dp, vertical = 12.dp),
+                    Column(target.heightIn(min = 72.dp).padding(horizontal = 6.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top)) {
                         marker()
                         Text(title, Modifier.fillMaxWidth(), style = labelStyle.copy(textAlign = TextAlign.Center), color = foreground)

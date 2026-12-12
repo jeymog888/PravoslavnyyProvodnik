@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import org.junit.Assert.*
 import org.junit.Test
 import ru.liturgyguide.model.Parish
+import ru.liturgyguide.model.WorshipKind
 import java.time.LocalDate
 
 class UserServiceStartTest {
@@ -188,6 +189,122 @@ class UserServiceStartTest {
         assertEquals(listOf(record), store.records())
     }
 
+    @Test fun `personal selections restart and change between a legacy timer and untimed readings`() {
+        val prefs = StartMemoryPreferences()
+        val church = parish()
+        val day = LocalDate.parse(record.date)
+        val timed = PersonalReading(church.id, record.date, WorshipKind.LITURGY, record.time)
+        val otherChurch = timed.copy(parishId = "other", time = "10:00")
+        val tomorrow = timed.copy(date = day.plusDays(1).toString(), kind = WorshipKind.VESPERS, time = null)
+        val starts = UserServiceStartStore(prefs)
+        assertTrue(starts.save(record, church))
+        assertTrue(starts.save(record.copy(parishId = "other", time = "10:00"), parish("other")))
+        assertTrue(PersonalReadings(prefs).replace(church, day.plusDays(1), tomorrow))
+
+        fun checkSaved(selection: PersonalReading?, timer: String?) {
+            val readings = PersonalReadings(prefs).all()
+            assertEquals(listOfNotNull(selection, otherChurch, tomorrow).size, readings.size)
+            assertEquals(listOfNotNull(selection, otherChurch, tomorrow).toSet(), readings.toSet())
+            assertEquals(timer, UserServiceStartStore(prefs).forDate(church.id, day)?.time)
+            assertEquals("10:00", UserServiceStartStore(prefs).forDate("other", day)?.time)
+        }
+        checkSaved(timed, record.time)
+        val untimedEvening = timed.copy(kind = WorshipKind.VESPERS, time = null)
+        assertTrue(PersonalReadings(prefs).replace(church, day, untimedEvening))
+        checkSaved(untimedEvening, null)
+        val untimedLiturgy = timed.copy(time = null)
+        assertTrue(PersonalReadings(prefs).replace(church, day, untimedLiturgy))
+        checkSaved(untimedLiturgy, null)
+        val newTime = timed.copy(time = "08:40")
+        assertTrue(PersonalReadings(prefs).replace(church, day, newTime))
+        checkSaved(newTime, "08:40")
+        assertTrue(PersonalReadings(prefs).replace(church, day, null))
+        checkSaved(null, null)
+        assertTrue(PersonalReadings(prefs).replace(church, day.plusDays(1), null))
+        assertEquals(listOf(otherChurch), PersonalReadings(prefs).all())
+    }
+
+    @Test fun `invalid personal selections preserve the saved reading and its timer`() {
+        val prefs = StartMemoryPreferences()
+        val store = PersonalReadings(prefs)
+        val day = LocalDate.parse(record.date)
+        val timed = PersonalReading(record.parishId, record.date, WorshipKind.LITURGY, record.time)
+        assertTrue(store.replace(parish(), day, timed))
+        for (invalid in listOf(timed.copy(parishId = "other"), timed.copy(date = day.plusDays(1).toString()),
+                timed.copy(date = "2026-02-30"), timed.copy(time = "24:00"), timed.copy(eveningMatins = true))) {
+            assertFalse(invalid.toString(), store.replace(parish(), day, invalid))
+        }
+        assertFalse(store.replace(parish().copy(timezone = "Bad/Zone"), day, timed.copy(time = null)))
+        assertEquals(listOf(timed), PersonalReadings(prefs).all())
+        assertEquals(listOf(record), UserServiceStartStore(prefs).records())
+    }
+
+    @Test fun `an extra reading cannot erase a malformed choices file or a timer after a write failure`() {
+        val prefs = StartMemoryPreferences()
+        val day = LocalDate.parse(record.date)
+        val timed = PersonalReading(record.parishId, record.date, WorshipKind.LITURGY, record.time)
+        val untimed = timed.copy(kind = WorshipKind.VIGIL, time = null)
+        val store = PersonalReadings(prefs)
+        assertTrue(store.replace(parish(), day, timed))
+        val before = prefs.values.toMap()
+        prefs.throwOnWrite = true
+        assertFalse(store.replace(parish(), day, untimed))
+        assertEquals(before, prefs.values)
+        prefs.throwOnWrite = false
+        // Android may update both in-memory keys before reporting commit failure.
+        prefs.failNextCommitAfterApplying = true
+        assertFalse(store.replace(parish(), day, untimed))
+        assertEquals(before, prefs.values)
+        assertEquals(listOf(timed), PersonalReadings(prefs).all())
+
+        prefs.values["personal_reading_choices_v1"] = "broken"
+        val corrupt = prefs.values.toMap()
+        assertFalse(store.replace(parish(), day, untimed))
+        assertEquals(corrupt, prefs.values)
+        assertEquals(listOf(record), UserServiceStartStore(prefs).records())
+    }
+
+    @Test fun `personal selections reject missing and repeated local times and keep untimed choices`() {
+        val prefs = StartMemoryPreferences()
+        val church = parish().copy(timezone = "Europe/Berlin")
+        val store = PersonalReadings(prefs)
+        for (day in listOf(LocalDate.of(2026, 3, 29), LocalDate.of(2026, 10, 25))) {
+            val reading = PersonalReading(church.id, day.toString(), WorshipKind.MATINS)
+            assertTrue(store.replace(church, day, reading))
+            assertFalse(store.replace(church, day, reading.copy(time = "02:30")))
+            assertEquals(reading, PersonalReadings(prefs).all().single { it.date == day.toString() })
+            val unambiguous = reading.copy(time = "03:30")
+            assertTrue(store.replace(church, day, unambiguous))
+            assertEquals(unambiguous, PersonalReadings(prefs).all().single { it.date == day.toString() })
+        }
+        assertTrue(UserServiceStartStore(prefs).records().isEmpty())
+    }
+
+    @Test fun `explicit evening matins survives restart with and without a clock`() {
+        val prefs = StartMemoryPreferences()
+        val day = LocalDate.parse(record.date)
+        val store = PersonalReadings(prefs)
+        val evening = PersonalReading(record.parishId, record.date, WorshipKind.MATINS, eveningMatins = true)
+        val morning = evening.copy(eveningMatins = false)
+        for (selection in listOf(evening, morning, morning.copy(time = "08:00"), evening.copy(time = "18:00"))) {
+            assertTrue(store.replace(parish(), day, selection))
+            assertEquals(selection, PersonalReadings(prefs).all().single())
+        }
+        assertFalse(store.replace(parish(), day, morning.copy(time = "18:00")))
+        assertFalse(store.replace(parish(), day, evening.copy(time = "08:00")))
+        assertEquals(evening.copy(time = "18:00"), PersonalReadings(prefs).all().single())
+        assertTrue(UserServiceStartStore(prefs).records().isEmpty())
+    }
+
+    @Test fun `personal time accepts phone keypad digits and rejects impossible or incomplete minutes`() {
+        val accepted = mapOf("930" to "09:30", "0930" to "09:30", "9:30" to "09:30", " 09:30 " to "09:30",
+            "005" to "00:05", "0000" to "00:00", "2359" to "23:59")
+        accepted.forEach { (raw, expected) -> assertEquals(raw, expected, personalReadingTime(raw)) }
+        for (raw in listOf("", "09", "9:3", "12345", "2400", "1260", "09:30:00", "-930", "9h30")) {
+            assertNull(raw, personalReadingTime(raw))
+        }
+    }
+
     private fun parish(id: String = "test") = Parish(id = id, name = "Храм", shortName = "Храм", city = "Город",
         address = "", phone = "", website = "", timezone = "Europe/Moscow", sourceUrl = "", scheduleSource = "",
         scheduleValidFrom = "", scheduleValidUntil = "", schedule = emptyList(), scheduleCoverage = "", scheduleNote = "")
@@ -196,6 +313,7 @@ class UserServiceStartTest {
 private class StartMemoryPreferences : SharedPreferences {
     val values = mutableMapOf<String, Any?>()
     var throwOnWrite = false
+    var failNextCommitAfterApplying = false
     override fun getAll(): MutableMap<String, *> = values
     override fun getString(key: String?, defValue: String?): String? = if (key in values) values[key] as String? else defValue
     @Suppress("UNCHECKED_CAST")
@@ -224,6 +342,10 @@ private class StartMemoryPreferences : SharedPreferences {
             override fun commit(): Boolean {
                 if (clear) values.clear()
                 updates.forEach { (key, value) -> if (value == null) values.remove(key) else values[key] = value }
+                if (failNextCommitAfterApplying) {
+                    failNextCommitAfterApplying = false
+                    return false
+                }
                 return true
             }
             override fun apply() { commit() }

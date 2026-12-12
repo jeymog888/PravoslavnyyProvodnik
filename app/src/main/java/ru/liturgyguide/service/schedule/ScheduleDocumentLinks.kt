@@ -5,6 +5,8 @@ import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URLDecoder
 import java.util.Locale
+import java.time.LocalDate
+import java.time.YearMonth
 import ru.liturgyguide.model.Parish
 
 data class ScheduleDocumentLink(val url: String, val linkedFrom: String, val document: Boolean)
@@ -13,14 +15,30 @@ data class ScheduleDocumentLink(val url: String, val linkedFrom: String, val doc
 object ScheduleDocumentLinks {
     private val extension = Regex("(?i)\\.(pdf|jpe?g|png|webp)(?:\\?|$)")
     private val schedule = Regex("(?iu)(расписан|raspisan|schedule|богослужен)")
-    private val serviceSchedule = Regex("(?iu)(?<![а-яё])расписани[ея][\\s\\p{P}]+(?:богослужени[йя]|служб)(?![а-яё])")
+    private val serviceSchedule = Regex("(?iu)(?<![а-яё])(?:расписани[ея]|график|порядок)[\\s\\p{P}]+(?:богослужени[йя]|служб)(?![а-яё])")
+    // The same parish menu can offer both timetables. A Sunday school page can
+    // otherwise spend an HTML request and all three OCR slots on its class posters.
+    private val classTimetable = Regex("(?iu)расписание\\s+(?:(?:занятий|уроков)(?:\\s+в\\s+воскресной\\s+школе)?|(?:занятий\\s+)?воскресной\\s+школы)[.:]?")
+    private val serviceCue = Regex("(?iu)(?:богослуж|служб|литурги|вечерн|всенощ|утрен|молеб|исповед|панихид|акафист|bogoslu|sluzh|liturg|измен|уточнен|обновлен)")
     private val pageControl = Regex("(?iu)(?:следующ[а-яё]*\\s+страниц|предыдущ[а-яё]*\\s+страниц|страниц[а-яё]*\\s*\\d)")
     private val decorativeImage = Regex("(?iu)(?:^|[\\s/_.-])(logo|логотип|icon|иконка|tildacopy|t-tildalabel)(?=$|[\\s/_.-])")
 
-    fun find(page: Document): List<ScheduleDocumentLink> {
+    private const val MAX_LINKS = 12
+    private val monthWords = listOf("январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр")
+    private val monthYear = Regex("(?iu)(?<![а-яё])((?:январ|феврал|апрел|июн|июл|сентябр|октябр|ноябр|декабр)[ьяе]|март[ае]?|ма[йяе]|август[ае]?)\\s+(20[0-9]{2})(?![0-9])")
+    private val hidden = "[hidden],[aria-hidden=true],[inert],.modal"
+    private val hiddenStyle = Regex("(?iu)display\\s*:\\s*none|visibility\\s*:\\s*hidden")
+
+    internal data class Discovery(val links: List<ScheduleDocumentLink>, val publicationPages: Set<String>, val frames: Set<String>)
+
+    fun find(page: Document): List<ScheduleDocumentLink> = discover(page).links
+
+    internal fun discover(page: Document, today: LocalDate? = null): Discovery {
         val links = mutableListOf<ScheduleDocumentLink>()
         val preferredHtml = mutableSetOf<String>()
-        val pinnedHtml = mutableSetOf<String>()
+        val pinned = mutableSetOf<String>()
+        val datedRanks = mutableMapOf<String, Int>()
+        val explicitDocuments = mutableSetOf<String>()
         val requireDocumentLabel = MyPrihodScheduleHtml.appliesTo(page)
         val copy = page.clone()
         ScheduleHtmlDiscussion.removeFrom(copy)
@@ -38,20 +56,50 @@ object ScheduleDocumentLinks {
         // portraits, prayers and social icons timetable attachments.
         val schedulePage = schedule.containsMatchIn((primaryHeadings.ifEmpty { headings }).joinToString(" ") { it.text() }) ||
             (headings.isEmpty() && schedule.containsMatchIn(metadata))
+        // Wordpress often renders multiple posts as div.hentry. A title in a
+        // neighbouring post does not assign a date or topic to an untitled photograph.
+        val posts = "article,.hentry"
+        val multiplePosts = copy.select(posts).size > 1
+        val pageHeading = headings.any { it.closest(posts) == null && schedule.containsMatchIn(it.text()) }
         fun inSchedule(element: Element): Boolean {
-            val articleHeadings = element.closest("article")?.select("h1,h2,h3,[role=heading],.t-title")
-                ?.filter { it.text().isNotBlank() }.orEmpty()
-            if (articleHeadings.isEmpty()) return schedulePage
+            val article = element.closest(posts)
+            val articleHeadings = article?.select("h1,h2,h3,[role=heading],.t-title")
+                ?.filter { it.closest(posts) === article && it.text().isNotBlank() }.orEmpty()
+            if (articleHeadings.isEmpty()) return schedulePage && (!multiplePosts || pageHeading)
             val primary = articleHeadings.filter { it.tagName() == "h1" || it.attr("aria-level") == "1" }
             return schedule.containsMatchIn(primary.ifEmpty { articleHeadings }.joinToString(" ") { it.text() })
         }
         // A schedule heading does not make every attachment in the site's footer a schedule.
         // Keep all articles on the cleaned page: the schedule need not be its first article.
-        val contentLinks = copy.select("a[href]").filter(::inSchedule).mapNotNull {
-            ScheduleUrl.publicSource(it.absUrl("href"))
-        }.toSet()
+        val contentLinks = copy.select("a[href]").asSequence().filter {
+            extension.containsMatchIn(it.attr("href")) && inSchedule(it)
+        }.mapNotNull { ScheduleUrl.publicSource(it.absUrl("href")) }.toSet()
+        // An archive often labels each link by period only. Scope such links to one
+        // unambiguous heading in their own section. Site titles and menus are insufficient.
+        val archiveHeadings = mutableMapOf<Element, Element?>()
+        fun inArchive(element: Element): Boolean {
+            if (element.closest("nav,aside,header,footer,[role=navigation],.sidebar,.menu,.pagination") != null ||
+                !visibleElement(element)) return false
+            val scope = "article,section,main,[role=main],body"
+            val owner = element.closest(scope) ?: return false
+            if (owner !in archiveHeadings) {
+                archiveHeadings[owner] = owner.select("h1,h2,h3,[role=heading],.t-title").filter {
+                    it.closest(scope) === owner && it.closest("nav,aside,header,footer,[role=navigation],.sidebar") == null &&
+                        visibleElement(it) && !ScheduleHtmlDiscussion.contains(it)
+                }.singleOrNull()?.takeIf { serviceSchedule.matches(visibleCaption(it).trimEnd(':', '.')) }
+            }
+            val heading = archiveHeadings[owner] ?: return false
+            // A date before that heading belongs to a different block.
+            val block = generateSequence(element) { it.parent() }.firstOrNull { it.parent() === owner } ?: return false
+            return heading.parent() === owner && heading.elementSiblingIndex() < block.elementSiblingIndex()
+        }
+        fun period(visible: String): SchedulePublicationWindow? {
+            val title = serviceSchedule.find(visible)?.takeIf { it.range.first == 0 }
+            val caption = if (title == null) visible else visible.substring(title.range.last + 1).trimStart(' ', ':', '-', '–', '—')
+            return SchedulePublicationWindow.read(caption)
+        }
         // Navigation often contains the only schedule link; retain anchors there, but not images.
-        page.select("a[href]").filterNot(ScheduleHtmlDiscussion::contains).take(500).forEach { anchor ->
+        page.select("a[href]").asSequence().filterNot(ScheduleHtmlDiscussion::contains).take(1_000).forEach { anchor ->
             val publishedUrl = ScheduleUrl.publicSource(anchor.absUrl("href")) ?: return@forEach
             // WordPress sharing buttons repeat the schedule pathname but perform a share
             // action. Require both explicit button metadata and its action parameter; normal
@@ -61,18 +109,41 @@ object ScheduleDocumentLinks {
                 decoded(it.substringBefore('=')).equals("share", ignoreCase = true)
             }
             if (sharingButton && sharingAction) return@forEach
-            val metadata = if (requireDocumentLabel) anchor.attr("title") + " " +
-                anchor.select("img").joinToString(" ") { it.attr("alt") + " " + it.attr("title") } else ""
-            val label = anchor.text() + " " + decoded(anchor.attr("href")) + " " + metadata
+            val caption = anchor.text()
+            val accessibleLabel = if (visibleElement(anchor))
+                listOf(anchor.attr("aria-label"), anchor.attr("title"),
+                    anchor.select("img[alt]").filter(::visibleElement).joinToString(" ") { it.attr("alt") }
+                ).joinToString(" ") else ""
+            val label = caption + " " + decoded(anchor.attr("href")) + " " + accessibleLabel
             val binary = extension.containsMatchIn(publishedUrl)
-            if (!schedule.containsMatchIn(label) && !(binary && !requireDocumentLabel && publishedUrl in contentLinks)) return@forEach
+            // Only a complete, unambiguous caption excludes a class timetable.
+            // Never drop mixed notices, cancellations or a second link to the same URL.
+            if (!binary && classTimetable.matches(caption) && !serviceCue.containsMatchIn(label) &&
+                !ScheduleCancellation.containsMatchIn(label)) return@forEach
+            val archive = !requireDocumentLabel && caption.length in 4..100 && "20" in caption &&
+                SchedulePublicationWindow.read(caption) != null && inArchive(anchor) && visibleCaption(anchor) == caption &&
+                sameSite(page.baseUri(), publishedUrl)
+            if (!archive && !schedule.containsMatchIn(label) && !serviceSchedule.containsMatchIn(caption) &&
+                !(binary && !requireDocumentLabel && publishedUrl in contentLinks)) return@forEach
             val url = if (binary) publishedUrl else secureHtmlLink(page.baseUri(), publishedUrl)
             if (!binary && !sameSite(page.baseUri(), url)) return@forEach
             links += ScheduleDocumentLink(url, page.baseUri(), binary)
-            if (!binary) {
-                // Every old eligible occurrence can pin safety, even in navigation or a hidden wrapper.
-                if (ScheduleCancellation.containsMatchIn(anchor.text() + " " + decoded(anchor.attr("href")))) pinnedHtml += url
-                if (preferredHtmlAnchor(anchor, url)) preferredHtml += url
+            // Preserve a notice even when another occurrence of its URL looks like an ordinary index.
+            if (ScheduleCancellation.containsMatchIn(label)) pinned += url
+            val visible = visibleCaption(anchor).ifBlank {
+                if (caption.isBlank()) accessibleLabel else ""
+            }
+            if (!binary && (archive || preferredHtmlAnchor(anchor, url, visible))) preferredHtml += url
+            if (binary && (archive || serviceSchedule.containsMatchIn(visible))) explicitDocuments += url
+            if (today != null && (archive || serviceSchedule.containsMatchIn(visible))) {
+                val captionRank = period(visible)?.rank(today) ?: publicationMonth(visible, today)
+                val pathRank = publicationMonth(decoded(URI(url).rawPath.orEmpty()).replace('-', ' ').replace('_', ' '), today)
+                val rank = when {
+                    captionRank == 0 -> pathRank
+                    pathRank == 0 || pathRank == captionRank || pathRank == 2 && captionRank == 3 -> captionRank
+                    else -> 0
+                }
+                if (rank != 0) datedRanks[url] = maxOf(datedRanks[url] ?: Int.MIN_VALUE, rank)
             }
         }
         content.select("img[src],img[data-src],img[data-original],img[data-img-zoom-url]").take(30).forEach { picture ->
@@ -90,13 +161,91 @@ object ScheduleDocumentLinks {
             // A separate news article does not become a schedule because its sibling is one.
             if (small || (!schedule.containsMatchIn(label) && (requireDocumentLabel || !inSchedule(picture)))) return@forEach
             links += ScheduleDocumentLink(url, page.baseUri(), true)
+            if (serviceSchedule.containsMatchIn(label)) explicitDocuments += url
         }
-        val admitted = links.distinctBy { it.url }.take(12)
-        // Keep the old admitted set and every binary/safety slot; reorder only the other HTML slots.
-        val movable = admitted.filter { !it.document && it.url !in pinnedHtml }
-        val (preferred, fallback) = movable.partition { it.url in preferredHtml }
-        val ordered = (preferred + fallback).iterator()
-        return admitted.map { if (it.document || it.url in pinnedHtml) it else ordered.next() }
+        // Some calendars are server-rendered inside the parish's own frame. Keep the actual
+        // published edge and scope: a foreign widget or an unrelated frame has no authority.
+        val frameUrls = mutableSetOf<String>()
+        val directUrls = links.mapTo(mutableSetOf()) { it.url }
+        content.select("iframe[src],object[data],embed[src]").take(20).filter { visibleElement(it) && !it.hasAttr("srcdoc") }.forEach { frame ->
+            val url = ScheduleUrl.publicSource(frame.absUrl(if (frame.tagName() == "object") "data" else "src")) ?: return@forEach
+            if (!sameSite(page.baseUri(), url)) return@forEach
+            val labels = listOf(frame.attr("title"), frame.attr("aria-label")).map(String::trim).filter(String::isNotEmpty).distinct()
+            val label = labels.joinToString(" ")
+            val pdf = URI(url).path.endsWith(".pdf", ignoreCase = true)
+            if (pdf) {
+                if (frame.hasAttr("type") && !frame.attr("type").equals("application/pdf", true)) return@forEach
+                // A PDF may not repeat the building printed in the wrapper. Refuse a
+                // qualified/foreign or conflicting label rather than stripping the qualifier.
+                if (labels.isEmpty()) {
+                    if (requireDocumentLabel || !inArchive(frame)) return@forEach
+                } else if (labels.size != 1 || !(serviceSchedule.matches(label) ||
+                    serviceSchedule.containsMatchIn(label) && period(label) != null)) return@forEach
+                explicitDocuments += url
+                if (today != null) period(label)?.let { datedRanks[url] = it.rank(today) }
+            } else {
+                if (frame.tagName() != "iframe" || !serviceSchedule.containsMatchIn(label)) return@forEach
+                preferredHtml += url
+            }
+            if (ScheduleCancellation.containsMatchIn(label)) pinned += url
+            if (url !in directUrls) frameUrls += url
+            links += ScheduleDocumentLink(url, page.baseUri(), pdf)
+        }
+
+        val all = links.distinctBy { it.url }
+        val slots = all.take(MAX_LINKS).toMutableList()
+        fun rank(link: ScheduleDocumentLink) = (datedRanks[link.url] ?: 0) * 2 +
+            if (link.url in preferredHtml || link.url in explicitDocuments) 1 else 0
+        // Reserve original slots for notices and attachments; a late explicit notice or document
+        // can replace a generic HTML index. Rank all eligible HTML before truncating to the slots.
+        val overflow = all.drop(MAX_LINKS).filter { it.url in pinned || it.document && rank(it) > 0 }
+            .sortedWith(compareByDescending<ScheduleDocumentLink> { it.url in pinned }.thenByDescending(::rank))
+        val replaceable = slots.indices.reversed().filter { i ->
+            !slots[i].document && slots[i].url !in pinned && rank(slots[i]) <= 0
+        }.take(overflow.size).sorted()
+        replaceable.zip(overflow).forEach { (index, link) -> slots[index] = link }
+        val html = all.filter { !it.document && it.url !in pinned }.sortedByDescending(::rank).iterator()
+        // Prefer a dated attachment or an explicitly labelled complete PDF. Preserve the order of undated multipart images.
+        fun documentRank(link: ScheduleDocumentLink) = (datedRanks[link.url] ?: 0) * 2 +
+            if (link.url in explicitDocuments && URI(link.url).path.endsWith(".pdf", ignoreCase = true)) 1 else 0
+        val documents = (slots.filter { it.document } + all.filter { it.document && documentRank(it) > 0 })
+            .distinctBy { it.url }.filter { it.url !in pinned }.sortedByDescending(::documentRank).iterator()
+        val ranked = slots.map { when {
+            it.url in pinned -> it
+            it.document -> documents.next()
+            else -> html.next()
+        } }
+        return Discovery(ranked, ranked.filter { !it.document && (it.url in pinned ||
+            it.url in preferredHtml && (datedRanks[it.url] ?: 0) >= 0) }.mapTo(mutableSetOf()) { it.url }, frameUrls)
+    }
+
+    /** A frame is a separate document. A shared host and a generic schedule caption
+     * cannot assign an embedded calendar for another building to the selected parish. */
+    internal fun frameIdentifies(page: Document?, parish: Parish): Boolean {
+        if (page == null) return false
+        val body = page.selectFirst("main,[role=main]") ?: page.body()
+        val venues = body.select("h1,h2,h3").filter { heading ->
+            heading.closest("nav,aside,footer,$hidden") == null && !ScheduleHtmlDiscussion.contains(heading) &&
+                (heading.parents() + heading).none { hiddenStyle.containsMatchIn(it.attr("style")) }
+        }.map { it.text() }.filter(ScheduleVenue::isLabel)
+        return venues.isNotEmpty() && venues.all { ScheduleVenue.matches(it, parish) }
+    }
+
+    /** Ranking only. A caption cannot set a service's year or timestamp. */
+    private fun publicationMonth(caption: String, today: LocalDate): Int {
+        val periods = monthYear.findAll(caption).map { match ->
+            YearMonth.of(match.groupValues[2].toInt(), monthWords.indexOfFirst {
+                match.groupValues[1].lowercase(Locale.ROOT).startsWith(it)
+            } + 1)
+        }.toSet()
+        if (periods.size != 1) return 0
+        val period = periods.single()
+        return when {
+            period == YearMonth.from(today) -> 2
+            period == YearMonth.from(today.plusMonths(1)) -> 1
+            period < YearMonth.from(today) -> -1
+            else -> 0
+        }
     }
 
     /** Only a proven metadata backlink is unnecessary after a dated publication.
@@ -162,12 +311,21 @@ object ScheduleDocumentLinks {
         }
     }
 
-    private fun preferredHtmlAnchor(anchor: Element, url: String): Boolean {
-        if (anchor.closest("nav,header,footer,[role=navigation],[role=menu],[role=menubar],.menu,.pager,.pagination,[hidden],[aria-hidden=true],.modal") != null)
+    private fun visibleElement(element: Element): Boolean = element.closest(hidden) == null &&
+        (element.parents() + element).none { hiddenStyle.containsMatchIn(it.attr("style")) }
+
+    private fun visibleCaption(anchor: Element): String {
+        if (!visibleElement(anchor)) return ""
+        val source = if (anchor.selectFirst("$hidden,[style]") == null) anchor else anchor.clone().apply {
+            select("$hidden,[style]").filter { it.`is`(hidden) || hiddenStyle.containsMatchIn(it.attr("style")) }
+                .forEach { it.remove() }
+        }
+        return source.text().replace('\u00a0', ' ')
+    }
+
+    private fun preferredHtmlAnchor(anchor: Element, url: String, visible: String): Boolean {
+        if (anchor.closest("nav,header,footer,[role=navigation],[role=menu],[role=menubar],.menu,.pager,.pagination") != null)
             return false
-        // Hidden descendants cannot lend their label to a visible news link. Do not alter the source DOM.
-        val visible = anchor.clone().apply { select("[hidden],[aria-hidden=true],.modal").remove() }.text()
-            .replace('\u00a0', ' ')
         if (!serviceSchedule.containsMatchIn(visible) || pageControl.containsMatchIn(visible)) return false
         if (anchor.attr("rel").split(Regex("\\s+")).any { it.equals("next", true) || it.equals("prev", true) }) return false
         return url.substringAfter('?', "").substringBefore('#').split('&').none { part ->
@@ -204,7 +362,7 @@ internal class ScheduleNavigationIntent private constructor(
     /** The old ordered result is always the exact prefix; failed use grants no extra link. */
     fun discover(parish: Parish, root: String, attempt: Any, link: ScheduleDocumentLink,
         response: ScheduleResponse, parsed: ScheduleParseResult,
-        admitted: List<ScheduleDocumentLink>): List<ScheduleDocumentLink> {
+        admitted: List<ScheduleDocumentLink>, today: LocalDate? = null): List<ScheduleDocumentLink> {
         if (consumed || this.attempt !== attempt || this.root != root ||
             fingerprint != ScheduleEntityIdentity.fingerprint(parish) || link.document ||
             link.url != cueLink.url || cueLink.document || cueLink.linkedFrom != parent.url ||
@@ -213,7 +371,7 @@ internal class ScheduleNavigationIntent private constructor(
         return runCatching {
             require(!safety(parsed) && exactTarget(cueLink.url, response.url))
             val page = originalPage(response) ?: return admitted
-            require(admitted == ScheduleDocumentLinks.find(page))
+            require(admitted == ScheduleDocumentLinks.discover(page, today).links)
             val area = ownArea(page) ?: return admitted
             // A nonblank title/og:title is harmless metadata, never inherited service context.
             require(page.select("h1,h2,h3,[role=heading],.t-title").none {
@@ -259,11 +417,11 @@ internal class ScheduleNavigationIntent private constructor(
 
         /** Only the original response and the unchanged admitted list may issue this hint. */
         fun issue(parish: Parish, root: String, attempt: Any, response: ScheduleResponse,
-            parsed: ScheduleParseResult, admitted: List<ScheduleDocumentLink>): Map<String, ScheduleNavigationIntent> = runCatching<Map<String, ScheduleNavigationIntent>> {
+            parsed: ScheduleParseResult, admitted: List<ScheduleDocumentLink>, today: LocalDate? = null): Map<String, ScheduleNavigationIntent> = runCatching<Map<String, ScheduleNavigationIntent>> {
             require(!safety(parsed) && ScheduleUrl.publicSource(root) == root &&
                 ScheduleDocumentLinks.sameSite(root, response.url))
             val page = originalPage(response) ?: return emptyMap()
-            require(admitted == ScheduleDocumentLinks.find(page))
+            require(admitted == ScheduleDocumentLinks.discover(page, today).links)
             val area = ownArea(page) ?: return emptyMap()
             val htmlTargets = admitted.filter { !it.document && it.linkedFrom == response.url }.map { it.url }.toSet()
             val sha = ScheduleSourceCandidate.sha(response.bytes)

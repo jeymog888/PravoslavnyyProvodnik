@@ -13,9 +13,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,9 +65,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +99,7 @@ import ru.liturgyguide.model.*
 import ru.liturgyguide.service.SpeechGuide
 import ru.liturgyguide.service.SpeechGuideState
 import ru.liturgyguide.service.SpeechStatus
+import ru.liturgyguide.service.ReadingClue
 import ru.liturgyguide.service.book.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -110,6 +118,8 @@ private data class BookMeaningPresentationAnchor(val itemId: String, val fractio
     val followingGapFraction: Float = 0f)
 private data class BookMeaningReaderSession(val owner: Any, val content: BookMeaningContent,
     val presentationAnchor: BookMeaningPresentationAnchor?)
+private data class BookJumpOrigin(val position: BookReadingPosition, val presentation: BookMeaningPresentationAnchor?)
+private data class BookWordMark(val blockId: String, val mode: BookReadingMode, val range: IntRange)
 
 /** Identity equality is intentional: Kotlin local function references ignore their captured values in equals. */
 private class BookReaderEvents(
@@ -161,8 +171,10 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     pendingSearchTarget: BookLocatedSearchHit? = null,
     onPendingSearchHandled: (BookLocatedSearchHit) -> Boolean = { true },
     offlineControls: BookOfflineControls? = null, dedicationControls: BookDedicationControls? = null,
-    russianUpdate: BookRussianUpdateDescriptor? = null, russianUpdateOwner: Any? = null) {
+    russianUpdate: BookRussianUpdateDescriptor? = null, russianUpdateOwner: Any? = null, readingClue: ReadingClue? = null) {
     val journey = journeyContext?.validatedFor(book.key, parishId)
+    val clueTarget = remember(book.key, book.contentHash, readingClue) { BookClueTarget.find(book, readingClue) }
+    var clueHandled by rememberSaveable(book.key.canonical(), book.contentHash, parishId, readingClue) { mutableStateOf(false) }
     val hourReview = remember(book.key, book.contentHash, journey?.isHoursLiturgyTexts) {
         BookHourSourceReview.of(book, journey?.isHoursLiturgyTexts == true)
     }
@@ -213,6 +225,10 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     var playing by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     val meaningOwner = remember(book.key, book.contentHash, parishId) { Any() }
+    // One reversible jump within this edition. Neither the marker nor another book's
+    // coordinates belong in the permanent reading history.
+    var jumpOrigin by remember(meaningOwner, journey) { mutableStateOf<BookJumpOrigin?>(null) }
+    var wordMark by remember(meaningOwner, journey) { mutableStateOf<BookWordMark?>(null) }
     var optionsOfferAtTop by remember(meaningOwner) { mutableStateOf(false) }
     var optionsOfferShown by remember(meaningOwner) { mutableStateOf(false) }
     val noticeLifetime = remember(book.key, book.contentHash, parishId, journey, russianUpdateOwner) { Any() }
@@ -294,6 +310,13 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     // These are presentation keys only. Published block IDs and saved bookmarks stay unchanged.
     // A list measured in Russian must never be interpreted as Original geometry.
     val layoutPrefix = "${book.contentHash}:${mode.name}:$showAltar:"
+    var pauseMark by remember(meaningOwner, journey, layoutPrefix) {
+        mutableStateOf<Pair<BookPausePoint, BookJumpOrigin>?>(null)
+    }
+    val showPauseReturn by remember(meaningOwner, journey, layoutPrefix, list) { derivedStateOf {
+        !playing && !positioning && !switchingPart && !superseded && !list.isScrollInProgress &&
+            pauseMark?.first?.movedTo(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) == true
+    } }
     val itemKeys = remember(items, layoutPrefix) { items.associateBy { "${layoutPrefix}page:${it.id}" } }
     val endKey = "${layoutPrefix}end"
     val currentItem by remember(items, itemKeys, endKey, list) { derivedStateOf {
@@ -386,6 +409,50 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         meaningSession?.takeIf { it.owner === meaningOwner }?.let { return it.content.position }
         if (!positioning) viewport()?.let { cursor.observe(it, mode) }
         return snapshot()
+    }
+    // Focus loss, onPause and onStop can all fire for one interruption. Only the
+    // transition out of playback owns the return point, just like a tap on Pause.
+    val pauseAtCurrentLine by rememberUpdatedState(newValue = {
+        if (playing) {
+            playing = false
+            if (!positioning && !targetUnresolved && !superseded && !switchingPart) {
+                val location = BookPausePoint(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset,
+                    list.layoutInfo.viewportSize.height)
+                pauseMark = location to BookJumpOrigin(position(), meaningPresentationAnchor())
+            }
+        }
+    })
+    fun rememberPlace() {
+        pauseMark = null
+        jumpOrigin = if (!positioning && !targetUnresolved && !superseded && !switchingPart)
+            BookJumpOrigin(position(), meaningPresentationAnchor()) else null
+        wordMark = null
+        clueHandled = true
+    }
+    fun returnToPlace(fromPause: Boolean = false) {
+        val origin = (if (fromPause) pauseMark?.second else jumpOrigin) ?: return
+        val prior = origin.position
+        if (latestMeaningOwner !== meaningOwner || prior.key != book.key || prior.contentHash != book.contentHash ||
+            prior.parishId != parishId || prior.journeyContext != journey || positioning || targetUnresolved ||
+            superseded || switchingPart || meaningOpening || meaningSession != null) return
+        playing = false
+        pendingSearch = null
+        searchLine = null
+        positioning = true
+        meaningReturnAnchor = origin.presentation
+        meaningReturnRevision = seekRevision + 1
+        storedMode = prior.mode
+        lastTextMode = prior.lastTextMode ?: prior.mode
+        showAltar = prior.showAltar
+        cursor.observe(BookViewport(prior.chapterId, prior.blockId, prior.fraction, prior.anchorKind,
+            prior.followingGapFraction), prior.mode)
+        pauseMark = null
+        if (!fromPause) {
+            wordMark = null
+            jumpOrigin = null
+        }
+        sheet = null
+        seekRevision++
     }
     suspend fun scrollToCursor(): Boolean {
         var anchor = cursor.value
@@ -486,6 +553,8 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 targetUnresolved = false
                 targetError = null
             }
+            if (searchLine?.hit == target) wordMark = BookWordMark(target.blockId, target.mode,
+                target.matchStart until target.matchEndExclusive)
             pendingSearch = null
         }
         return true
@@ -525,24 +594,38 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             if (!superseded && isSaved && !targetUnresolved) saveError = !readingStore.saveReading(snapshot())
         }
     }
-    DisposableEffect(lifecycle, book.contentHash, view) {
-        view.keepScreenOn = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    DisposableEffect(lifecycle, meaningOwner, view) {
+        fun suspendReading(leavingBook: Boolean = false) {
+            view.keepScreenOn = false
+            if (leavingBook) playing = false else pauseAtCurrentLine()
+            if (!positioning && !superseded && canSavePosition)
+                saveError = !readingStore.saveReading(latestPosition())
+        }
+        // Split-screen and the system notification shade can take focus without onPause.
+        // Recover the screen-on flag only. Playback always needs a new, explicit tap.
+        val tree = view.viewTreeObserver
+        val focusObserver = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused) view.keepScreenOn = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            else if (playing) suspendReading() else view.keepScreenOn = false
+        }
+        if (tree.isAlive) tree.addOnWindowFocusChangeListener(focusObserver)
+        view.keepScreenOn = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && view.hasWindowFocus()
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) view.keepScreenOn = true
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                view.keepScreenOn = false
-                playing = false
-                if (!positioning && !superseded && canSavePosition) readingStore.saveReading(latestPosition())
-            }
+            if (event == Lifecycle.Event.ON_RESUME) view.keepScreenOn = view.hasWindowFocus()
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) suspendReading()
         }
         lifecycle.addObserver(observer)
-        onDispose { playing = false; view.keepScreenOn = false; if (!positioning && !superseded && canSavePosition) readingStore.saveReading(latestPosition()); lifecycle.removeObserver(observer) }
+        onDispose {
+            if (tree.isAlive) tree.removeOnWindowFocusChangeListener(focusObserver)
+            lifecycle.removeObserver(observer)
+            suspendReading(leavingBook = true)
+        }
     }
     val manualScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.Drag) {
-                    playing = false
+                if (source == NestedScrollSource.UserInput) {
+                    pauseAtCurrentLine()
                     if (!cancelPendingTarget()) return Offset.Zero
                     pendingSearch = null
                     positioningOwner.job?.cancel()
@@ -551,8 +634,12 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             }
         }
     }
-    LaunchedEffect(playing, wordsPerMinute, mode, blocksHourPlayback) {
-        if (!playing || blocksHourPlayback) return@LaunchedEffect
+    LaunchedEffect(playing, wordsPerMinute, mode, blocksHourPlayback, lifecycle) {
+        if (!playing) return@LaunchedEffect
+        if (blocksHourPlayback || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            playing = false
+            return@LaunchedEffect
+        }
         var previous = withFrameNanos { it }
         while (playing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             val frame = withFrameNanos { it }
@@ -578,6 +665,9 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         }
     }
     fun preparePlayback(): Boolean {
+        if (positioning || superseded || switchingPart || meaningOpening || meaningSession != null ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
+        pauseMark = null
         val cancellingTarget = targetUnresolved
         if (!cancelPendingTarget()) return false
         if (cancellingTarget) { pendingSearch = null; positioningOwner.job?.cancel() }
@@ -818,6 +908,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             val hit = located.validatedFor(book)?.hit ?: return
             if (!cancelPendingTarget()) return
             playing = false
+            rememberPlace()
             positioning = true
             cursor.seek(hit.chapterId, hit.blockId)
             searchLine = null
@@ -869,6 +960,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Use this reader's actual space, including split-screen and in-app constraints.
     val shortViewport = maxHeight < 420.dp
+    val showTempoControls = maxHeight >= 540.dp && (density.fontScale < 1.5f || maxHeight >= 680.dp)
     val compactIntro = density.fontScale >= 1.5f || shortViewport
     val toolbarMode = compactIntro
     val expandedCompactToolbar = density.fontScale >= 1.5f && !shortViewport
@@ -888,7 +980,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 })
         },
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
+            Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.statusBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -896,6 +988,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
                         }
                         TextButton(onClick = { playing = false; sheet = "order" },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                             contentPadding = if (expandedCompactToolbar) PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 else ButtonDefaults.TextButtonContentPadding,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("book_order")) {
@@ -976,11 +1069,23 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             }
         },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    if (playing) Text("Примерный темп · $wordsPerMinute слов/мин", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (playing && showTempoControls) {
+                        Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                            BookPlaybackTempo(wordsPerMinute) { faster ->
+                                if (playing && !switchingPart && !superseded)
+                                    wordsPerMinute = bookTempoStep(wordsPerMinute, faster)
+                            }
+                        }
+                    } else if (showPauseReturn && showTempoControls) {
+                        BookPauseReturn({ returnToPlace(fromPause = true) }, { pauseMark = null })
+                    } else if (playing && !shortViewport) Text("$wordsPerMinute слов/мин",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         BookReaderAction("Найти", Icons.Default.Search, "Найти место", { openSearch(false) },
                             Modifier.weight(1f).testTag("book_find"), iconsOnly = compactLabels)
                         BookReaderAction(if (blocksHourPlayback) "Сверить" else if (currentLocalVariation != null) "Дальше"
@@ -990,9 +1095,9 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                             if (blocksHourPlayback) "Проверить текст часов" else if (currentLocalVariation != null)
                                 "Продолжить после местного песнопения" else if (playing) "Остановить прокрутку" else "Прокручивать текст",
                             { if (blocksHourPlayback) { playing = false; sheet = "hour_review" }
-                            else if (currentLocalVariation != null) continueAfterLocalVariation() else {
-                                if (preparePlayback()) playing = !playing
-                            } },
+                            else if (currentLocalVariation != null) continueAfterLocalVariation()
+                            else if (playing) pauseAtCurrentLine()
+                            else if (preparePlayback()) playing = true },
                             Modifier.weight(1f).testTag("book_play"), emphasized = true, iconsOnly = compactLabels)
                         BookReaderAction("Микрофон", Icons.Default.Mic, "Найти по микрофону", { openSearch(true) },
                             Modifier.weight(1f).testTag("book_microphone"), iconsOnly = compactLabels)
@@ -1000,8 +1105,34 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 }
             }
         }) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.fillMaxHeight().widthIn(max = 600.dp).fillMaxWidth().nestedScroll(manualScroll)
+        Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (readingClue != null && !clueHandled && !targetUnresolved && !superseded && !switchingPart) {
+                BookClueOffer(clueTarget, compactIntro, enabled = !positioning, onDismiss = { clueHandled = true }) {
+                    if (!clueHandled && meaningOwner === latestMeaningOwner && !positioning && !switchingPart &&
+                        !superseded && !targetUnresolved) {
+                        if (clueTarget == null) {
+                            openSearch(false)
+                            return@BookClueOffer
+                        }
+                        val block = items.firstOrNull { it.id == clueTarget.blockId }?.block ?: return@BookClueOffer
+                        playing = false
+                        rememberPlace()
+                        pendingSearch = null
+                        searchLine = null
+                        cursor.seek(clueTarget.chapterId, clueTarget.blockId)
+                        wordMark = bookOpeningWords(block.original, clueTarget.openingStart)
+                            ?.let { BookWordMark(block.id, BookReadingMode.ORIGINAL, it) }
+                        positioning = true
+                        seekRevision++
+                    }
+                }
+            } else if (jumpOrigin != null && !shortViewport && !superseded && !switchingPart && !targetUnresolved) {
+                BookReturnToPlace(!positioning && !meaningOpening, compactIntro, { returnToPlace() }) {
+                    jumpOrigin = null
+                    wordMark = null
+                }
+            }
+            LazyColumn(Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth().nestedScroll(manualScroll)
                 .onGloballyPositioned { coordinates ->
                     val bounds = coordinates.boundsInRoot()
                     if (readerViewport != bounds) readerViewport = bounds
@@ -1011,7 +1142,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                     // initial event without consuming links, scrolling or other gestures.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        playing = false
+                        pauseAtCurrentLine()
                         val cancellingTarget = targetUnresolved
                         if (cancelPendingTarget()) {
                             pendingSearch = null
@@ -1038,11 +1169,11 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                             }
                         }
                     } else if (item.block == null) Column(Modifier.fillMaxWidth().padding(
-                        top = if (item.chapter.id == items.first().chapter.id && !compactIntro) 28.dp else 12.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        top = if (item.chapter.id == items.first().chapter.id && !compactIntro) 20.dp else 8.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (item.chapter.id == items.first().chapter.id) {
                             if (!compactIntro) Text(if (polyeleosBook) "Полиелейная утреня" else book.title,
-                                style = MaterialTheme.typography.headlineMedium)
+                                style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                             if (polyeleosBook || uncheckedPolyeleosJourney) Text(
                                 if (polyeleosBook) "По календарю Азбуки веры"
                                 else "Прежний вариант утрени - полиелейный порядок не проверен",
@@ -1060,10 +1191,11 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                             BookDetailsButton(offlineControls, isSaved, { currentEvents.openCalendar() }, Modifier.testTag("book_open_calendar"))
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(openingDisplay.title(item.chapter), style = MaterialTheme.typography.titleLarge,
+                        Text(openingDisplay.title(item.chapter), style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif),
                             modifier = Modifier.testTag("book_section_title_${item.chapter.id}").semantics { heading() })
                     } else BookTextBlock(book, item.block, mode, textSize, dismissal,
                         searchHit = pendingSearch?.takeIf { it.blockId == item.block.id && it.mode == mode },
+                        markedWords = wordMark?.takeIf { it.blockId == item.block.id && it.mode == mode }?.range,
                         searchRevision = seekRevision,
                         onSearchLine = { line -> if (pendingSearch == line.hit) searchLine = line },
                         russianGeometryOwner = noticeLifetime,
@@ -1186,30 +1318,48 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 onOpenOtherPart = { journey?.parts?.singleOrNull { it != book.key }?.let { currentEvents.choosePart(it) } },
                 corpusLoader = searchCorpusLoader, onSelectLocated = { currentEvents.chooseLocatedHit(it) },
                 selectionError = partSwitchError, selecting = switchingPart, dismissal = dismissal)
-            "order" -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp).testTag("book_order_list"),
-                state = rememberLazyListState(initialFirstVisibleItemIndex = if (journey != null && journey.parts.size > 1) 0 else
-                    book.chapters.indexOfFirst { it.id == currentChapter.id }.coerceAtLeast(0) + 1),
-                contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Text("Порядок службы", style = MaterialTheme.typography.headlineSmall) }
-                journey?.takeIf { it.parts.size > 1 }?.let { context -> item {
-                    BookJourneyParts(context, book.key, { currentEvents.choosePart(it) }, "book_journey_parts", switchingPart)
-                } }
-                itemsIndexed(book.chapters, key = { _, chapter -> chapter.id }) { index, chapter ->
-                    val isCurrent = chapter.id == currentChapter.id
-                    OutlinedButton(onClick = {
-                        if (!cancelPendingTarget()) return@OutlinedButton
-                        pendingSearch = null
-                        cursor.seek(chapter.id, firstVisible(chapter)?.id ?: chapter.blocks.first().id, BookAnchorKind.HEADER)
-                        if (chapter.blocks.none(::visible)) showAltar = true
-                        positioning = true; sheet = null
-                        seekRevision++
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("book_order_item_${chapter.id}")
-                        .semantics { selected = isCurrent },
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(openingDisplay.title(chapter), Modifier.testTag("book_order_title_${chapter.id}"))
-                            Text(if (isCurrent) "${index + 1} · Вы здесь" else "${index + 1}", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            "order" -> Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Порядок службы", modifier = Modifier.weight(1f).semantics { heading() },
+                        style = if (density.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
+                            else MaterialTheme.typography.headlineSmall)
+                    FilledTonalIconButton(onClick = { openSearch(false) }, modifier = Modifier.size(48.dp)
+                        .testTag("book_order_find")) {
+                        Icon(Icons.Default.Search, "Найти по словам")
+                    }
+                }
+                if (showPauseReturn) TextButton(onClick = { returnToPlace(fromPause = true) }, enabled = !positioning,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_order_pause_return")) {
+                    Text("К месту паузы")
+                } else if (jumpOrigin != null) TextButton(onClick = { returnToPlace() }, enabled = !positioning,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_order_return")) {
+                    Text("К прежнему месту")
+                }
+                // Keep the list usable with large type and in landscape. Help stays available in options too.
+                if (jumpOrigin == null && !showPauseReturn && density.fontScale < 1.5f &&
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 540) GuideMomentAction(
+                    book.key.worship, readingClue.takeIf { clueTarget?.chapterId == currentChapter.id }, "book_order_meaning")
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("book_order_list"),
+                    state = rememberLazyListState(initialFirstVisibleItemIndex =
+                        if (journey != null && journey.parts.size > 1) 0 else
+                            book.chapters.indexOfFirst { it.id == currentChapter.id }.coerceAtLeast(0)),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    journey?.takeIf { it.parts.size > 1 }?.let { context -> item {
+                        BookJourneyParts(context, book.key, { currentEvents.choosePart(it) }, "book_journey_parts", switchingPart)
+                    } }
+                    itemsIndexed(book.chapters, key = { _, chapter -> chapter.id }) { index, chapter ->
+                        BookOrderEntry(chapter, openingDisplay.title(chapter), index, chapter.id == currentChapter.id,
+                            visibility, clueTarget) {
+                            if (!cancelPendingTarget()) return@BookOrderEntry
+                            rememberPlace()
+                            pendingSearch = null
+                            cursor.seek(chapter.id, firstVisible(chapter)?.id ?: chapter.blocks.first().id, BookAnchorKind.HEADER)
+                            if (chapter.blocks.none(::visible)) showAltar = true
+                            positioning = true
+                            sheet = null
+                            seekRevision++
                         }
                     }
                 }
@@ -1241,14 +1391,16 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                     BookDetailsButton(offlineControls, isSaved, { currentEvents.openCalendar() }, Modifier.testTag("book_options_offline"))
                     Text("Темп прокрутки: $wordsPerMinute слов/мин", style = MaterialTheme.typography.titleMedium)
                     Slider(value = wordsPerMinute.toFloat(), onValueChange = { wordsPerMinute = it.toInt() },
+                        modifier = Modifier.semantics { contentDescription = "Темп прокрутки"; stateDescription = "$wordsPerMinute слов в минуту" },
                         valueRange = BookAutoScroll.MIN_RATE.toFloat()..BookAutoScroll.MAX_RATE.toFloat())
-                    Text("Прокрутка помогает читать в выбранном темпе. Чтобы найти реальное место службы, используйте слова или микрофон",
-                        style = MaterialTheme.typography.bodyMedium)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(value = showAltar, role = Role.Switch, onValueChange = { changePrivateVisibility(it) }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Тихие молитвы и алтарные тексты", Modifier.weight(1f))
-                        Switch(showAltar, { changePrivateVisibility(it) })
+                        Switch(showAltar, onCheckedChange = null)
                     }
                     OutlinedButton(onClick = { sheet = null; onSettings() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Размер текста и тема") }
+                    GuideMomentAction(book.key.worship, readingClue.takeIf { clueTarget?.chapterId == currentChapter.id }, "book_options_meaning")
                     TextButton(onClick = { sheet = "sources" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Источники и вариант службы") }
                     OutlinedButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("book_refresh")) {
                         Text(if (refreshing) "Обновляем текст" else "Обновить текст и перевод")
@@ -1469,8 +1621,8 @@ internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             languages.forEachIndexed { index, value ->
                 Surface(onClick = { onSelect(value) }, shape = MaterialTheme.shapes.small,
-                    color = if (mode == value) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = if (mode == value) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (mode == value) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = if (mode == value) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(minimumWidths[index].value).heightIn(min = 48.dp)
                         .testTag("book_mode_${value.name.lowercase()}").semantics { selected = mode == value; role = Role.Tab }) {
                     Box(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
@@ -1494,6 +1646,7 @@ internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -
 private fun BookTextBlock(book: ServiceBook, block: BookBlock, mode: BookReadingMode, textSize: Int,
     dismissal: BookFirstHourDismissalScope,
     searchHit: BookSearchHit? = null, searchRevision: Int = 0, onSearchLine: (BookSearchLine) -> Unit = {},
+    markedWords: IntRange? = null,
     onChooseDedication: (() -> Unit)? = null, dedicationBusy: Boolean = false,
     onRussianGeometry: ((BookRussianTextGeometry) -> Unit)? = null, russianGeometryOwner: Any? = null) {
     var textLayout by remember(block.id, mode) { mutableStateOf<TextLayoutResult?>(null) }
@@ -1526,8 +1679,8 @@ private fun BookTextBlock(book: ServiceBook, block: BookBlock, mode: BookReading
     Column(container, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (localVariation) Text("Местное песнопение", style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface)
-        if (block.speaker != null) Text(block.speaker, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary)
+        if (block.speaker != null) Text(block.speaker, style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.tertiary)
         if (mode == BookReadingMode.RUSSIAN && effectiveRussian == null && (!rubric || legacyPrayer))
             Text("Этот фрагмент пока в оригинале", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1536,8 +1689,21 @@ private fun BookTextBlock(book: ServiceBook, block: BookBlock, mode: BookReading
             Text("Перевод Феории", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("book_feoria_translation_${block.id}"))
         val text = if (mode == BookReadingMode.RUSSIAN) effectiveRussian ?: block.original else block.original
-        Text(text, style = if (rubric) MaterialTheme.typography.bodyMedium else
-            MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif, fontSize = (21 + textSize * 2).sp, lineHeight = (32 + textSize * 3).sp),
+        // A colour span preserves the edition, source offsets and measured line breaks.
+        val marker = MaterialTheme.colorScheme.secondaryContainer
+        val markedInk = MaterialTheme.colorScheme.onSecondaryContainer
+        val passage = remember(text, markedWords, marker, markedInk) {
+            if (markedWords == null || markedWords.isEmpty() || markedWords.first < 0 || markedWords.last >= text.length)
+                AnnotatedString(text)
+            else buildAnnotatedString {
+                append(text)
+                addStyle(SpanStyle(color = markedInk, background = marker), markedWords.first, markedWords.last + 1)
+            }
+        }
+        Text(passage, style = if (rubric) MaterialTheme.typography.bodyMedium.copy(
+            fontSize = (15 + textSize * 2).sp, lineHeight = (22 + textSize * 3).sp) else
+            MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Serif, fontSize = (21 + textSize * 2).sp,
+                lineHeight = (32 + textSize * 3).sp, letterSpacing = 0.sp),
             color = if (rubric) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("book_text_${block.id}").onGloballyPositioned { coordinates ->
                 textTop = coordinates.positionInParent().y
@@ -1602,8 +1768,11 @@ private fun BookUpdateOffer(available: Boolean, warning: String?, reserveRussian
 private fun BookReaderAction(label: String, icon: ImageVector, description: String, onClick: () -> Unit,
     modifier: Modifier = Modifier, emphasized: Boolean = false, iconsOnly: Boolean = false) {
     // Keep full spoken names and large touch targets when space calls for icons.
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = if (iconsOnly) 56.dp else 72.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
-        colors = ButtonDefaults.textButtonColors(containerColor = if (emphasized) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = if (iconsOnly) 48.dp else 60.dp),
+        shape = MaterialTheme.shapes.large, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+        colors = ButtonDefaults.textButtonColors(
+            containerColor = if (emphasized) MaterialTheme.colorScheme.primary else Color.Transparent,
+            contentColor = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)) {
         val density = LocalDensity.current
         val measurer = rememberTextMeasurer()
         val labelStyle = MaterialTheme.typography.labelLarge
@@ -1689,6 +1858,14 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    fun changeQuery(value: String) {
+        revokeAutofocus()
+        resolver.cancel()
+        resolvingSpeech = false
+        manualRevision++
+        voiceRevision = null
+        query = value.take(300)
+    }
     val currentCorpus by rememberUpdatedState(corpus)
     val currentLoader by rememberUpdatedState(corpusLoader)
     LaunchedEffect(book.key, book.contentHash) {
@@ -1772,7 +1949,14 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
         }
     }
     LaunchedEffect(guide) { speechState = guide.initialState; initialListen() }
-    DisposableEffect(guide, lifecycle, request) {
+    DisposableEffect(guide, lifecycle, request, searchView) {
+        val tree = searchView.viewTreeObserver
+        val focusObserver = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            // A permission request belongs to Android until its result arrives. An already
+            // running recognizer, however, must not listen under another window.
+            if (!focused && pendingPermission == null && speechState.isActive) request.stop()
+        }
+        if (tree.isAlive) tree.addOnWindowFocusChangeListener(focusObserver)
         val observer = LifecycleEventObserver { _, event -> when (event) {
             Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> request.stop()
             Lifecycle.Event.ON_PAUSE -> request.foregroundChanged()
@@ -1780,7 +1964,14 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
             else -> Unit
         } }
         lifecycle.addObserver(observer)
-        onDispose { mounted = false; resolver.cancel(); lifecycle.removeObserver(observer); request.dispose(); guide.destroy() }
+        onDispose {
+            if (tree.isAlive) tree.removeOnWindowFocusChangeListener(focusObserver)
+            mounted = false
+            resolver.cancel()
+            lifecycle.removeObserver(observer)
+            request.dispose()
+            guide.destroy()
+        }
     }
     DisposableEffect(book.key, book.contentHash, resolver) { onDispose { resolver.cancel(); resolvingSpeech = false } }
     DisposableEffect(autofocus, searchLifecycle) {
@@ -1839,13 +2030,46 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
     val hits = if (searchAllowed) currentResult?.hits.orEmpty() else emptyList()
     val fullSpeechPanel = microphoneRequested || pendingPermission != null || permissionMessage != null ||
         speechState.isActive || speechState.status == SpeechStatus.ERROR
+    // Keep suggestions scoped to the open edition. A late cross-book result cannot change
+    // the destination of a row while the reader is reaching for it.
+    val showShortcuts = query.isBlank() && !fullSpeechPanel && !searching
+    val offerSights = !fullSpeechPanel && !searching && hits.isEmpty()
+    var showingSights by rememberSaveable(book.key.canonical(), book.contentHash) { mutableStateOf(false) }
+    var shortcuts by remember(book.key, book.contentHash) { mutableStateOf<List<BookWordShortcut>?>(null) }
+    LaunchedEffect(book.key, book.contentHash, offerSights, showingSights) {
+        if ((offerSights || showingSights) && shortcuts == null) {
+            shortcuts = withContext(Dispatchers.Default) { bookWordShortcuts(book) }
+        }
+    }
+    val sights = remember(shortcuts) { bookSights(shortcuts.orEmpty()) }
     fun microphoneAction() {
         chooseMicrophone()
         if (speechState.status == SpeechStatus.UNAVAILABLE) guide.refreshAvailability() else listen()
     }
+    val searchList = rememberLazyListState()
+    fun typeInstead() {
+        request.stop()
+        permissionMessage = null
+        microphoneRequested = false
+        scope.launch {
+            searchList.scrollToItem(0)
+            withFrameNanos { }
+            if (mounted && !microphoneRequested && !speechState.isActive && pendingPermission == null &&
+                searchView.hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                searchList.layoutInfo.visibleItemsInfo.any { it.index == 0 } && queryPlaced) {
+                queryFocus.requestFocus()
+                keyboard?.show()
+            }
+        }
+    }
+    if (showingSights && sights.isNotEmpty()) {
+        BookSightChoices(book.key.worship.title, sights, enabled = !selecting,
+            onBack = { showingSights = false }, onSelect = onSelectLocated)
+        return
+    }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp).imePadding().testTag("book_search_sheet")
         .semantics { stateDescription = if (searching) "Ищу в тексте службы" else "Поиск готов" }, contentPadding = PaddingValues(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        state = searchList, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().focusable().testTag("book_search_header"), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -1861,15 +2085,18 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            OutlinedTextField(query, {
-                revokeAutofocus()
-                resolver.cancel()
-                resolvingSpeech = false
-                manualRevision++
-                voiceRevision = null
-                query = it.take(300)
-            }, label = { Text("Слова из службы", modifier = Modifier.testTag("book_search_query_label")) },
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(query, { changeQuery(it) },
+                label = { Text("Слова из службы", modifier = Modifier.testTag("book_search_query_label")) },
+                trailingIcon = if (query.isNotEmpty() && !speechState.isActive && pendingPermission == null) ({
+                    IconButton(onClick = { changeQuery(""); queryFocus.requestFocus(); keyboard?.show() },
+                        modifier = Modifier.size(48.dp).testTag("book_search_clear")) {
+                        Icon(Icons.Default.Close, "Очистить поиск")
+                    }
+                }) else null,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { revokeAutofocus(); keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(queryFocus).onGloballyPositioned {
                     queryPlaced = it.isAttached && it.size.width > 0 && it.size.height > 0
                 }.testTag("book_search_query"), singleLine = true,
@@ -1878,11 +2105,26 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
             Text((if (corpus.books.size == 1) "Текст: " else "Тексты: ") + corpus.books.joinToString(" · ") { it.key.worship.title },
                 modifier = Modifier.testTag("book_search_scope"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (offerSights && sights.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(onClick = {
+                    revokeAutofocus()
+                    focus.clearFocus()
+                    keyboard?.hide()
+                    showingSights = true
+                }, enabled = !selecting, shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_find_sights")) {
+                    Icon(Icons.Default.Explore, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("По тому, что вижу")
+                }
+            }
         }
         if (fullSpeechPanel) item {
             BookSpeechPanel(speechState, pendingPermission != null, permissionMessage,
                 onListen = { microphoneAction() },
                 onFinish = guide::finishListening, onCancel = request::stop,
+                onTypeInstead = { typeInstead() },
                 onTryWithoutSupport = { listen(true) })
         }
         if (corpusLoading) item {
@@ -1932,7 +2174,25 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
                     }
                 }
             }
-            if (query.isBlank()) item { Text("Введите несколько слов подряд из того, что сейчас слышите", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (showShortcuts) {
+                item {
+                    if (shortcuts.isNullOrEmpty()) Text("Введите два-три слова, которые сейчас слышите. Можно без ударений.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    else Text("Узнаёте эти слова?", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }.testTag("book_shortcuts_title"))
+                }
+                items(shortcuts.orEmpty(), key = { "shortcut:${it.location.identity}" }) { shortcut ->
+                    BookWordShortcutRow(shortcut, !selecting) {
+                        revokeAutofocus()
+                        keyboard?.hide()
+                        onSelectLocated(shortcut.location)
+                    }
+                }
+            }
+            if (!searching && query.trim().length == 1) item {
+                Text("Введите ещё одну букву для поиска.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_search_hint"))
+            }
             if (!searching && hits.size > 1) item {
                 Text("Совпадений: ${hits.size}", modifier = Modifier.testTag("book_search_count"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1940,9 +2200,11 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
             items(hits, key = { it.identity }) { located ->
                 val hit = located.hit
                 val tag = if (located.bookKey == book.key) "book_hit_${hit.blockId}" else "book_cross_hit_${located.identity}"
-                OutlinedCard(onClick = { if (!selecting) onSelectLocated(located) }, modifier = Modifier.fillMaxWidth().testTag(tag)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(located.bookKey.worship.title, style = MaterialTheme.typography.labelLarge)
+                Surface(onClick = { onSelectLocated(located) }, enabled = !selecting, modifier = Modifier.fillMaxWidth().testTag(tag),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (corpus.books.size > 1) "${located.bookKey.worship.title} · ${hit.mode.title}" else hit.mode.title,
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text(resultDisplays[located.bookKey to located.contentHash]?.title(located) ?: hit.chapterTitle,
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.testTag("book_hit_title_${located.identity}"))
@@ -1953,8 +2215,14 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("book_hit_private_${hit.blockId}"))
                         }
-                        Text(hit.mode.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(hit.excerpt, style = MaterialTheme.typography.bodyMedium)
+                        val excerpt = remember(hit.excerpt, requestedQuery) {
+                            val match = BookSearchText.find(hit.excerpt.substringBefore("\nПеред этим:"), requestedQuery)
+                            buildAnnotatedString {
+                                append(hit.excerpt)
+                                if (match != null) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), match.start, match.endExclusive)
+                            }
+                        }
+                        Text(excerpt, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -1964,7 +2232,8 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
 
 @Composable
 private fun BookSpeechPanel(state: SpeechGuideState, pendingPermission: Boolean, permissionMessage: String?,
-    onListen: () -> Unit, onFinish: () -> Unit, onCancel: () -> Unit, onTryWithoutSupport: () -> Unit) {
+    onListen: () -> Unit, onFinish: () -> Unit, onCancel: () -> Unit, onTypeInstead: () -> Unit,
+    onTryWithoutSupport: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val title = when {
@@ -1999,6 +2268,15 @@ private fun BookSpeechPanel(state: SpeechGuideState, pendingPermission: Boolean,
             } else if (!pendingPermission) {
                 Text(state.message, style = MaterialTheme.typography.bodyMedium)
             }
+            if (!pendingPermission && !state.isActive && (permissionMessage != null ||
+                    state.status == SpeechStatus.ERROR || state.status == SpeechStatus.UNAVAILABLE)) {
+                Button(onClick = onTypeInstead, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .testTag("book_type_instead")) {
+                    Icon(Icons.Default.Keyboard, null)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Ввести слова")
+                }
+            }
             when {
                 state.isCapturing -> {
                     Button(onClick = onFinish, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("book_listen")) {
@@ -2023,6 +2301,31 @@ private fun BookSpeechPanel(state: SpeechGuideState, pendingPermission: Boolean,
             permissionMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (state.canTryWithoutSupport) TextButton(onClick = onTryWithoutSupport,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Попробовать без проверки") }
+        }
+    }
+}
+
+@Composable
+private fun BookClueOffer(target: BookClueTarget?, compact: Boolean, enabled: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit) {
+    val action = target?.action ?: "Найти по словам"
+    val explanation = target?.explanation ?: "Введите несколько слов, которые сейчас слышите."
+    Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onOpen, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                .testTag(if (target != null) "book_clue_open" else "book_clue_search").semantics {
+                    if (compact) contentDescription = "$action. $explanation"
+                }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(action, style = MaterialTheme.typography.labelLarge)
+                    if (!compact) Text(explanation, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Icon(if (target != null) Icons.AutoMirrored.Filled.ArrowForward else Icons.Default.Search, null, Modifier.size(20.dp))
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("book_clue_dismiss")) {
+                Icon(Icons.Default.Close, "Скрыть подсказку", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
         }
     }
 }

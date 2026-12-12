@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -94,8 +95,52 @@ class BookReaderPlaybackTest {
         assertEquals(stopped.fraction, saved().fraction, .001f)
     }
 
-    @Test fun leavingResumedStateSavesTheCurrentPlaceAndReturningDoesNotRestartPlay() {
+    @Test fun adjustingTempoKeepsPlaybackRunningAndReturnRestoresThePausedLine() {
         launch()
+        compose.mainClock.autoAdvance = false
+        val button = compose.onNodeWithTag("book_play").getBoundsInRoot()
+        play()
+        advance(600)
+        if (compose.onAllNodesWithTag("book_faster").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("book_faster").assertHeightIsAtLeast(48.dp).performClick()
+            advance(100)
+            compose.onNodeWithTag("book_tempo").assertTextEquals("190 слов/мин")
+            compose.onNodeWithTag("book_slower").performClick()
+            advance(100)
+            compose.onNodeWithTag("book_tempo").assertTextEquals("180 слов/мин")
+            compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Остановить прокрутку")
+            assertEquals(button.bottom, compose.onNodeWithTag("book_play").getBoundsInRoot().bottom)
+            captureReadingScreen("41-tempo")
+        }
+        compose.onNodeWithTag("book_play").performClick()
+        advance(700)
+        assertCanReturnToPausedLine(saved(), paragraphTop())
+    }
+
+    private fun assertCanReturnToPausedLine(paused: BookReadingPosition, top: Dp) {
+        compose.onNodeWithTag("book_pause_return").assertDoesNotExist()
+        compose.onNodeWithTag("book_content").performScrollToIndex(0)
+        advance(700)
+        assertNotEquals(paused.blockId, saved().blockId)
+        if (compose.onAllNodesWithTag("book_pause_return").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("book_pause_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        } else {
+            compose.onNodeWithTag("book_order").performClick()
+            advance(700)
+            compose.onNodeWithTag("book_order_pause_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        }
+        advance(750)
+        assertPaused()
+        assertEquals(paused.blockId, saved().blockId)
+        assertEquals(paused.fraction, saved().fraction, .001f)
+        assertTrue(abs((top - paragraphTop()).value) <= 2f)
+        compose.onNodeWithTag("book_pause_return").assertDoesNotExist()
+        advance(1500)
+        assertEquals(paused.fraction, saved().fraction, .001f)
+    }
+
+    @Test fun leavingResumedStateSavesTheCurrentPlaceAndReturningDoesNotRestartPlay() {
+        launch(dark = true)
         compose.mainClock.autoAdvance = false
         play()
         advance(2_000)
@@ -118,6 +163,8 @@ class BookReaderPlaybackTest {
         assertTrue("Time spent away must not cause delayed movement", abs((paragraphTop() - resumedTop).value) <= 1f)
         assertEquals(paused.blockId, saved().blockId)
         assertEquals(paused.fraction, saved().fraction, .001f)
+        // A scroll after a call or notification must be as reversible as a scroll after tapping Pause.
+        assertCanReturnToPausedLine(paused, beforePause)
     }
 
     @Test fun changingLanguageWhilePlayingKeepsTheFragmentAndLeavesItPaused() {
@@ -196,11 +243,11 @@ class BookReaderPlaybackTest {
     }
 
     private fun launch(mode: BookReadingMode = BookReadingMode.ORIGINAL, chapterId: String = "reading",
-        blockId: String = "long-prayer", fraction: Float = .2f) {
+        blockId: String = "long-prayer", fraction: Float = .2f, dark: Boolean = false) {
         assertTrue(store.save(BookReadingPosition(book.key, book.contentHash, parishId, blockId, chapterId,
             fraction = fraction, mode = mode, wordsPerMinute = 180, showAltar = false)))
         compose.setContent {
-            GuideTheme(false) {
+            GuideTheme(dark) {
                 if (mounted.value) BookReaderScreen(book, parishId, store, 0, onBack = {}, onOpenUrl = {},
                     onChooseVersion = {}, onSettings = {})
             }
