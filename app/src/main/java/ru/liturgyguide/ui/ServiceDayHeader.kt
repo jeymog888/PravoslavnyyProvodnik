@@ -1,6 +1,8 @@
 package ru.liturgyguide.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -20,7 +22,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ru.liturgyguide.model.Parish
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -30,9 +31,10 @@ import java.util.Locale
 internal fun ServiceMasthead(today: LocalDate, onToggleDark: (() -> Unit)? = null) {
     val ink = MaterialTheme.colorScheme.primary
     val accent = MaterialTheme.colorScheme.secondary
+    val enlarged = LocalDensity.current.fontScale >= 1.65f
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Canvas(Modifier.size(24.dp, 32.dp)) {
+        if (!enlarged) Canvas(Modifier.size(24.dp, 32.dp)) {
             drawOval(ink, topLeft = Offset(1.dp.toPx(), 2.dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(size.width - 2.dp.toPx(), size.height - 4.dp.toPx()),
                 style = Stroke(2.2.dp.toPx()))
@@ -42,7 +44,7 @@ internal fun ServiceMasthead(today: LocalDate, onToggleDark: (() -> Unit)? = nul
         Text("Феория", modifier = Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold),
             color = ink)
-        if (androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.25f &&
+        if (LocalDensity.current.fontScale < 1.25f &&
             androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360) {
             Text(today.format(DateTimeFormatter.ofPattern("EEE, d MMMM", Locale.forLanguageTag("ru"))),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -66,7 +68,7 @@ internal fun SelectedChurchRow(church: Parish, tag: String, onChange: () -> Unit
                 .semantics { onClick(label = "Сменить храм", action = null) }) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.4f &&
+                if (LocalDensity.current.fontScale < 1.4f &&
                     androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360) {
                     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
                         Icon(Icons.Outlined.Church, null, Modifier.padding(10.dp).size(22.dp),
@@ -74,8 +76,7 @@ internal fun SelectedChurchRow(church: Parish, tag: String, onChange: () -> Unit
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(church.shortName.ifBlank { church.name }, style = MaterialTheme.typography.titleSmall, maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(church.shortName.ifBlank { church.name }, style = MaterialTheme.typography.titleSmall)
                     churchAddressLine(church).takeIf { it.isNotBlank() }?.let {
                         Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
@@ -91,17 +92,12 @@ internal fun SelectedChurchRow(church: Parish, tag: String, onChange: () -> Unit
 internal fun ServiceDays(today: LocalDate, selected: LocalDate, tag: String, interact: () -> Boolean, choose: (LocalDate) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val tomorrow = today.plusDays(1)
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(today, tomorrow).forEach { day ->
             val active = day == selected
-            Surface(onClick = { if (interact()) choose(day) },
-                shape = MaterialTheme.shapes.small,
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.heightIn(min = 48.dp)
-                    .semantics { this.selected = active; role = Role.Tab }
-                    .testTag(tag + if (day == today) "_today" else "_tomorrow")) {
+            GuideTab(active, { if (interact()) choose(day) },
+                Modifier.testTag(tag + if (day == today) "_today" else "_tomorrow")) {
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(if (day == today) "Сегодня" else "Завтра", style = MaterialTheme.typography.labelLarge)
                 }
@@ -111,10 +107,15 @@ internal fun ServiceDays(today: LocalDate, selected: LocalDate, tag: String, int
         Surface(onClick = { if (interact()) open = true }, shape = MaterialTheme.shapes.small,
             color = if (custom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
             contentColor = if (custom) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("${tag}_calendar")) {
+            modifier = Modifier.sizeIn(minWidth = GuideMetrics.target, minHeight = GuideMetrics.target)
+                .semantics { this.selected = custom }.testTag("${tag}_calendar")) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.CalendarMonth, "Выбрать дату", Modifier.size(22.dp))
-                if (custom) Text(selected.format(readingDateFormat), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                if (custom) {
+                    val format = if (selected.year == today.year) readingDateFormat
+                        else DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))
+                    Text(selected.format(format), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }

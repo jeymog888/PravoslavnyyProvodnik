@@ -10,6 +10,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -22,8 +24,8 @@ internal fun ScheduleSourceChangeNotice(state: InternetScheduleState) {
         when (state.sourceChangeBlock) {
             ScheduleSourceChangeBlock.HISTORY -> "В прежнем источнике есть отмены или изменения. Обновите его перед сменой сайта"
             else -> "Этот сайт не подходит выбранному храму. Проверьте название и адрес"
-        }, style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.fillMaxWidth().testTag("schedule_source_change_blocked"))
+        }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.fillMaxWidth().testTag("schedule_source_change_blocked").semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 /** Group only the presentation. Every action still owns a current raw candidate ID. */
@@ -46,7 +48,7 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
         if (state.parishId == church.id && state.candidateSearchUnavailable && !state.loading) Text(
             "Не удалось проверить источники расписания. Повторите поиск",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().testTag("schedule_candidates_unavailable"))
+            modifier = Modifier.fillMaxWidth().testTag("schedule_candidates_unavailable").semantics { liveRegion = LiveRegionMode.Polite })
         return
     }
     val owner = ScheduleEntityIdentity.fingerprint(church)
@@ -65,7 +67,7 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
             churchAddressLine(church).takeIf(String::isNotBlank)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Откройте сайт и сверьте название и адрес храма. Если они совпадают, нажмите \"Выбрать сайт\" - приложение попробует загрузить расписание",
+            Text("Сверьте название и адрес храма на сайте. Если они совпадают, нажмите «Выбрать сайт». Попробуем найти расписание.",
                 style = MaterialTheme.typography.bodyMedium)
             if (showSearchDiagnostic && state.candidateSearchUnavailable) Text("Не все источники удалось проверить. Можно повторить поиск",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -96,7 +98,7 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
                         else "Ранее выбранный сайт требует проверки", style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.testTag("schedule_source_already_chosen_${row.id}"))
                     if (group.conflicts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.testTag("schedule_candidate_conflict_${row.id}")) {
+                        modifier = Modifier.testTag("schedule_candidate_conflict_${row.id}").semantics { liveRegion = LiveRegionMode.Polite }) {
                         Text("Этот сайт нельзя подтвердить: сведения о храме противоречат друг другу",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                         group.conflicts.forEach { conflict ->

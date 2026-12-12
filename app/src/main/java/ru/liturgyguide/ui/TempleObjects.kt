@@ -1,5 +1,6 @@
 package ru.liturgyguide.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
@@ -21,6 +22,7 @@ private val TempleObject.explanation get() = when (this) {
     TempleObject.GOSPEL -> "Книга о жизни и словах Иисуса Христа. Её можно узнать по украшенной обложке. На литургии сначала несут закрытую книгу, а позже читают из неё."
     TempleObject.CENSER -> "Металлический сосуд на цепочках. В него кладут ладан. Поднимающийся дым напоминает о молитве, обращённой к Богу."
 }
+private val objectExplanations = TempleObject.entries.map { it.explanation }
 
 /** The object has a spoken label even at narrow widths. A selection only changes the caption. */
 @Composable
@@ -33,6 +35,7 @@ internal fun TempleObjects(picked: TempleObject, choose: (TempleObject) -> Unit)
             val selected = picked == item
             Surface(selected = selected, onClick = { choose(item) }, shape = MaterialTheme.shapes.medium,
                 color = if (selected) colors.primaryContainer else colors.surface,
+                border = if (selected) BorderStroke(2.dp, colors.primary) else null,
                 modifier = Modifier.weight(1f).heightIn(min = 96.dp).testTag("temple_object_${item.name}")
                     .semantics { role = Role.Tab; contentDescription = item.label }) {
                 Box(Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
@@ -46,6 +49,6 @@ internal fun TempleObjects(picked: TempleObject, choose: (TempleObject) -> Unit)
     Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(picked.label, Modifier.testTag("temple_object_title").semantics { heading() },
             style = MaterialTheme.typography.titleMedium, color = colors.primary)
-        ServiceText(picked.explanation, Modifier.testTag("temple_object_explanation"), style = MaterialTheme.typography.bodyMedium)
+        TempleExplanation(picked.explanation, objectExplanations, "temple_object_explanation")
     }
 }

@@ -1,5 +1,6 @@
 package ru.liturgyguide.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -23,7 +24,7 @@ class ReadingDraftFlowTest {
     private val original = PersonalReading(church.id, day.toString(), WorshipKind.LITURGY, "09:30")
     private val writes = mutableListOf<PersonalReading?>()
 
-    private fun start(existing: PersonalReading? = null) {
+    private fun start(existing: PersonalReading? = null, saveSucceeds: Boolean = true) {
         val guidance = readingGuidance(church, day, now, null, listOfNotNull(existing), false, previousPublications = emptyList())
         compose.setContent {
             GuideTheme(false) {
@@ -32,7 +33,7 @@ class ReadingDraftFlowTest {
                     onReadFromClue = null, onSave = { date, value ->
                         assertEquals(day, date)
                         writes.add(value)
-                        true
+                        saveSucceeds
                     })
             }
         }
@@ -59,8 +60,27 @@ class ReadingDraftFlowTest {
 
     @Test fun correctingAnOldEntryDoesNotAdoptItsSavedTime() {
         start(original)
-        tap("reading_help_kind", "choose_VESPERS", "reading_help_save")
+        tap("reading_help_kind")
+        compose.onNodeWithTag("choose_LITURGY").assertIsSelected()
+        compose.onNodeWithTag("choose_VESPERS").assertIsNotSelected()
+        tap("choose_VESPERS", "reading_help_save")
         compose.runOnIdle { assertEquals(listOf(original.copy(kind = WorshipKind.VESPERS, time = null)), writes) }
+    }
+
+    @Test fun storageFailureDoesNotMarkAValidTimeAsInvalidOrPreventRetry() {
+        start(original, saveSucceeds = false)
+        input("reading_help_time", "815")
+        compose.onNodeWithTag("reading_help_time").performImeAction()
+        compose.runOnIdle { assertTrue(writes.isEmpty()) }
+        tap("reading_help_save")
+        compose.onNodeWithTag("reading_help_error").assertTextContains("Не удалось сохранить", substring = true)
+        compose.onNodeWithTag("reading_help_time").assertTextContains("08:15")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+        compose.onNodeWithTag("reading_help_save").assertIsEnabled()
+        tap("reading_help_save")
+        compose.runOnIdle { assertEquals(List(2) { original.copy(time = "08:15") }, writes) }
+        input("reading_help_time", "820")
+        compose.onNodeWithTag("reading_help_error").assertDoesNotExist()
     }
 
     @Test fun inspectingAndRejectingAnotherAnswerRestoresTheUnsavedDraft() {

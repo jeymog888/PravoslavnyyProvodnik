@@ -4,7 +4,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -186,13 +189,19 @@ class ReadingHelpFlowTest {
         main("today_correct_service").performClick()
         tap("reading_help_manual")
         compose.waitForIdle()
+        compose.onNodeWithText("Номер часа не указывает время начала.", substring = true).assertExists()
         captureReadingScreen("08-manual")
         tap("choose_VESPERS")
         compose.onNodeWithTag("reading_help_time").performScrollTo().performTextReplacement("2660")
-        tap("reading_help_save")
-        compose.onNodeWithTag("reading_help_error").assertExists()
+        compose.onNodeWithTag("reading_help_time").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        compose.onNodeWithTag("reading_help_save").performScrollTo().assertIsNotEnabled().performTouchInput { click() }
+        compose.onNodeWithTag("reading_help_error")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.runOnIdle { assertTrue(saved.value.isEmpty()); assertNull(opened) }
         captureReadingScreen("09-invalid-time")
         compose.onNodeWithTag("reading_help_time").performTextClearance()
+        compose.onNodeWithTag("reading_help_error").assertDoesNotExist()
+        compose.onNodeWithTag("reading_help_save").assertIsEnabled()
         tap("reading_help_read_only")
         compose.runOnIdle {
             assertEquals(WorshipKind.VESPERS, opened?.first)
@@ -267,7 +276,12 @@ class ReadingHelpFlowTest {
         tap("reading_help_by_time")
         compose.onNodeWithTag("reading_help_known_time").performScrollTo().performTextInput("930")
         compose.onNodeWithTag("reading_help_known_time").performImeAction()
+        compose.onNodeWithTag("reading_help_known_time").assertTextContains("09:30")
+        compose.onNodeWithText("Местное время · 09:30").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("По времени храма", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("at_time_LITURGY").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("reading_help_save").assertDoesNotExist()
+        captureReadingScreen("77-guest-time-large")
         tap("at_time_LITURGY")
         compose.runOnIdle { assertEquals(WorshipKind.LITURGY, opened?.first) }
     }

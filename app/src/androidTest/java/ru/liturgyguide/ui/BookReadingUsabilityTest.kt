@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -84,7 +85,11 @@ class BookReadingUsabilityTest {
             } else {
                 val bounds = BookReadingMode.entries.map { mode ->
                     assertSingleUnclippedLine("book_mode_label_${mode.name.lowercase()}", mode.title)
-                    compose.onNodeWithTag("book_mode_${mode.name.lowercase()}").assertIsDisplayed().getBoundsInRoot()
+                    val control = compose.onNodeWithTag("book_mode_${mode.name.lowercase()}").assertIsDisplayed()
+                    if (mode == BookReadingMode.MEANING) control.assert(
+                        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                    else control.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                    control.getBoundsInRoot()
                 }
                 bounds.forEach { assertTrue(it.right - it.left >= 48.dp); assertTrue(it.bottom - it.top >= 48.dp) }
                 assertTrue(bounds[1].left - bounds[0].right >= 12.dp)

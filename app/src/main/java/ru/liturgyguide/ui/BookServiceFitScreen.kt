@@ -4,12 +4,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -27,46 +31,47 @@ internal fun BookServiceFitScreen(book: ServiceBook, journey: BookJourneyContext
     var choosingMemory by rememberSaveable(book.key.canonical(), book.contentHash, journey.civilDate, journey.time, journey.title) {
         mutableStateOf(false)
     }
-    var selectionError by remember(book.key, book.contentHash) { mutableStateOf(false) }
+    var failedOption by remember(book.key, book.contentHash) { mutableStateOf<String?>(null) }
     val options = remember(book.mainEventOptions) {
         book.mainEventOptions.filter { it.value.matches(Regex("[0-9]{1,6}")) && it.title.isNotBlank() }
             .distinctBy { it.value }
     }
     fun leaveOptions() {
         choosingMemory = false
-        selectionError = false
+        failedOption = null
     }
     BackHandler(enabled = choosingMemory) { leaveOptions() }
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface,
+    Scaffold(containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column(Modifier.statusBarsPadding()) {
             PageHeader(if (choosingMemory) "Праздник или святой" else "Уточнить службу",
                 if (choosingMemory) ({ leaveOptions() }) else onBack)
         } }) { padding ->
         val scrollState = key(choosingMemory) { rememberScrollState() }
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scrollState)
-                .padding(24.dp).testTag("book_service_fit"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.widthIn(max = GuideMetrics.readingWidth).fillMaxWidth().verticalScroll(scrollState)
+                .padding(GuideMetrics.pageInset).testTag("book_service_fit"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (choosingMemory) {
-                    Text("Какой праздник или имя святого вы услышали? Выберите из вариантов на этот день.",
-                        style = MaterialTheme.typography.bodyLarge)
-                    TextButton(onClick = onReadBase, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    Text("Какой праздник или имя святого вы услышали?",
+                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                    TextButton(onClick = onReadBase, modifier = Modifier.fillMaxWidth().heightIn(min = GuideMetrics.target)
                         .testTag("book_service_fit_unsure")) {
-                        Text("Не знаю, читать загруженный текст")
+                        Text("Не знаю, читать этот текст")
                     }
-                    if (selectionError) Text("Не удалось открыть этот вариант. Можно выбрать другой или вернуться к книге.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("book_service_fit_error"))
                     options.forEach { option ->
                         Surface(onClick = {
                             val next = book.key.copy(mainEvent = option.value, secondEvent = null)
-                            selectionError = !onChooseVariant(next)
-                        }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            failedOption = if (onChooseVariant(next)) null else option.value
+                        }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.fillMaxWidth().testTag("book_service_fit_variant_${option.value}")) {
-                            Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.CenterStart) {
-                                Text(option.title, style = MaterialTheme.typography.bodyLarge)
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(option.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
+                        if (failedOption == option.value) Text("Не удалось открыть этот вариант. Выберите другой или вернитесь к книге.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("book_service_fit_error").semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 } else {
                     Text(LocalDate.parse(journey.civilDate).format(DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru"))) +
@@ -74,10 +79,10 @@ internal fun BookServiceFitScreen(book: ServiceBook, journey: BookJourneyContext
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Песнопения могут отличаться", style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.testTag("book_service_fit_title").semantics { heading() })
-                    Text("В расписании указан полиелей. В этом тексте может не быть части праздничных песнопений.",
-                        style = MaterialTheme.typography.bodyLarge)
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("В расписании указан полиелей — торжественная часть утрени. В загруженном тексте может не хватать праздничных песнопений.",
+                        style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("book_service_fit_explanation"))
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
+                        Column(Modifier.fillMaxWidth().padding(GuideMetrics.pageInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("В загруженном тексте", style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(book.title, style = MaterialTheme.typography.titleLarge,

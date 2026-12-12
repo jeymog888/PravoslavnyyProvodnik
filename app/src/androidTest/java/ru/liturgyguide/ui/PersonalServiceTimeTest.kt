@@ -3,6 +3,10 @@ package ru.liturgyguide.ui
 import ru.liturgyguide.service.ChurchSelectionResult
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
@@ -52,17 +56,17 @@ class PersonalServiceTimeTest {
         click("personal_date_other")
         replace("personal_date_input", "31.02.2026")
         replace("personal_time_input", "09:30")
-        click("personal_time_save")
+        rejectSave()
         compose.onNodeWithTag("personal_time_error").assertTextContains("существующую дату", substring = true)
         compose.runOnIdle { assertEquals(0, writes) }
         replace("personal_date_input", "08.11.2026")
         replace("personal_time_input", "25:00")
-        click("personal_time_save")
+        rejectSave()
         compose.onNodeWithTag("personal_time_error").assertTextContains("00:00 до 23:59", substring = true)
         compose.runOnIdle { assertEquals(0, writes) }
         compose.onNodeWithTag("personal_time_input").assertTextContains("25:00")
         replace("personal_time_input", "09:30:15")
-        click("personal_time_save")
+        rejectSave()
         compose.onNodeWithTag("personal_time_input").assertTextContains("09:30:15")
         compose.runOnIdle { assertEquals(0, writes) }
     }
@@ -76,7 +80,7 @@ class PersonalServiceTimeTest {
         for (date in listOf("29.03.2026", "25.10.2026")) {
             replace("personal_date_input", date)
             replace("personal_time_input", "02:30")
-            click("personal_time_save")
+            rejectSave()
             compose.onNodeWithTag("personal_time_error").assertTextContains("нельзя однозначно", substring = true)
             compose.onNodeWithTag("personal_time_input").assertTextContains("02:30")
         }
@@ -95,8 +99,39 @@ class PersonalServiceTimeTest {
         click("personal_time_save")
         compose.onNodeWithTag("personal_time_error").assertTextContains("Не удалось сохранить", substring = true)
         compose.onNodeWithTag("personal_time_input").assertTextContains("10:20")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+        compose.onNodeWithTag("personal_time_save").assertIsEnabled()
         click("personal_time_cancel")
         compose.runOnIdle { assertEquals(1, writes); assertEquals(1, cancels) }
+    }
+
+    @Test fun numberPadDoneNormalizesWithoutWritingAtDoubleSize() {
+        val saved = mutableListOf<UserServiceStart>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                GuideTheme(true) {
+                    PersonalServiceTimeForm(parish, today, userStarts = emptyList(),
+                        onSave = { saved += it; true }, onCancel = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("personal_time_save").assertIsNotEnabled()
+        click("personal_date_tomorrow")
+        compose.onNodeWithTag("personal_date_tomorrow").assertIsSelected().assertHeightIsAtLeast(48.dp)
+        val field = compose.onNodeWithTag("personal_time_input").performScrollTo()
+        field.performTextReplacement("93")
+        field.performImeAction()
+        compose.onNodeWithTag("personal_time_error").assertExists()
+        compose.onNodeWithTag("personal_time_save").assertIsNotEnabled()
+        field.performScrollTo().performTextReplacement("930")
+        field.performImeAction()
+        field.assertTextContains("09:30")
+        compose.onNodeWithTag("personal_time_error").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(saved.isEmpty()) }
+        compose.onNodeWithTag("personal_time_save").performScrollTo().assertIsEnabled().assertHeightIsAtLeast(48.dp)
+        captureReadingScreen("78-personal-large")
+        click("personal_time_save")
+        compose.runOnIdle { assertEquals(listOf(UserServiceStart(parish.id, today.plusDays(1).toString(), "09:30")), saved) }
     }
 
     @Test fun anAbsoluteDateAndDraftSurviveRestorationAndSaveWithTheParishContext() {
@@ -155,6 +190,10 @@ class PersonalServiceTimeTest {
     }
 
     private fun click(tag: String) { closeSoftKeyboard(); compose.onNodeWithTag(tag).performScrollTo().performClick() }
+    private fun rejectSave() {
+        closeSoftKeyboard()
+        compose.onNodeWithTag("personal_time_save").performScrollTo().assertIsNotEnabled().performTouchInput { click() }
+    }
     private fun replace(tag: String, value: String) {
         compose.onNodeWithTag(tag).performScrollTo().performTextReplacement(value)
         closeSoftKeyboard()

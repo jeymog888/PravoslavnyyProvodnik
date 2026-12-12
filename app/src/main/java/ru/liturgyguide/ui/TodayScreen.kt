@@ -2,7 +2,7 @@ package ru.liturgyguide.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -16,6 +16,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ru.liturgyguide.model.*
 import ru.liturgyguide.service.UserServiceStart
@@ -92,8 +97,11 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
             }, onRead = onOpenBook)
     } else null
     // A later publication is a secondary offer for another date. Never let it displace today's help.
-    val readingBeforeSchedule = rememberReadingBeforeSchedule(listState, church?.id, date, featured != null,
+    val readingIdentity = remember(church) { church?.let(ScheduleEntityIdentity::fingerprint) }
+    val readingBeforeSchedule = rememberReadingBeforeSchedule(listState, readingIdentity, date, featured != null,
         readingKey = "today_reading", personalKey = "today_personal")
+    val previousPrompt = rememberReachedPrompt(readingIdentity, date, guidance, featured != null,
+        readingBeforeSchedule, personalStart != null)
     val inferredYear = schedule?.publication?.let {
         it.yearInferred && (schedule?.saved == true || it.sourceUrl == church?.sourceUrl)
     } == true
@@ -147,7 +155,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
             selectedKind == WorshipKind.MATINS && runCatching { LocalTime.parse(service.time).hour >= 12 }.getOrDefault(false))
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = bottomBar) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).guidePage()) {
         sourceSearchActive?.let { searching ->
             ScheduleSourceSearchStrip(searching, ownState?.candidateSearchUnavailable == true,
                 onReview = { if (currentSourceReviewOwner == sourceReviewOwner && currentChurchId == church?.id)
@@ -190,17 +198,25 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                 }
             }
             fun readingItems() {
-                if (personalStart == null && featured == null && guidance != null) {
+                val showHint = personalStart == null && (featured == null || previousPrompt != null)
+                if (showHint && guidance != null) {
                     item(key = "today_reading") {
-                        ArrivalCard(Modifier.testTag("today_reading_card"), accent = true) {
+                        ArrivalCard(Modifier.testTag("today_reading_card")) {
                             ReadingHint(guidance, date, "today", correct,
-                                onRead = { worship, evening -> onOpenBook(date, worship, evening) }, onSource = onOpenScheduleUrl)
+                                onRead = { worship, evening -> onOpenBook(date, worship, evening) },
+                                onSource = onOpenScheduleUrl, previous = previousPrompt)
+                            if (previousPrompt != null) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Text("Ниже появилось расписание на ${date.format(format)}.",
+                                    Modifier.testTag("today_late_schedule").semantics { liveRegion = LiveRegionMode.Polite },
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
                 // A single, stable library entry across async publication and manual correction.
-                item(key = if (featured == null && personalStart == null) "today_other_texts" else "today_reading") {
-                    Box(if (featured != null || personalStart != null) Modifier.testTag("today_reading_card") else Modifier) {
+                item(key = if (showHint) "today_other_texts" else "today_reading") {
+                    Box(if (showHint) Modifier else Modifier.testTag("today_reading_card")) {
                         ArrivalAction("Выбрать другой текст", Icons.Default.MenuBook,
                             { if (onSourceSearchInteraction()) chooserDateIso = date.toString() },
                             Modifier.testTag("today_other_services"))
@@ -227,7 +243,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                                 if (onSourceSearchInteraction()) chooserDateIso = date.toString()
                             }
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                            HomeLink("Как проходит служба", "Короткие объяснения без интернета", Icons.Outlined.Explore, "guest_moments") {
+                            HomeLink("Путеводитель", "Схема храма и разбор служб", Icons.Outlined.Explore, "guest_moments") {
                                 if (onSourceSearchInteraction()) guideMenu = true
                             }
                         }
@@ -279,9 +295,11 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                                 Text("Выбрать текст службы")
                             }
                             if (personalStart == null) {
-                                CorrectionButton("today", correct, if (date == today) "Узнать службу по тому, что слышу" else "Другая служба или время")
+                                if (previousPrompt == null)
+                                    CorrectionButton("today", correct, if (date == today) "Узнать службу по тому, что слышу" else "Другая служба или время")
                                 if (kind != null && ServiceBookSelection.readingScope(featured.title) == null)
-                                    GuideMomentAction(kind, null)
+                                    GuideMomentAction(kind, null,
+                                        tag = if (previousPrompt == null) "moment_explain" else "published_moment_explain")
                             }
                             if (schedule?.knownPartial == true) PartialScheduleNotice(schedule.sourceUrl, onOpenScheduleUrl, "today_service")
                             PublishedServiceScopeNote(featured.title, "today_service")
@@ -366,9 +384,11 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                 if (!readingBeforeSchedule) readingItems()
                 if (schedule?.entries.isNullOrEmpty() && guidance?.regular.isNullOrEmpty()) item(key = "today_typical") { TypicalScheduleContent(date) }
                 item(key = "today_walkthrough") {
-                    ArrivalAction("Как проходит служба", Icons.Outlined.Explore, {
-                        if (onSourceSearchInteraction()) guideMenu = true
-                    }, Modifier.testTag("today_moments"), subtitle = "Короткие объяснения без интернета")
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
+                        HomeLink("Путеводитель", "Схема храма и разбор служб", Icons.Outlined.Explore, "today_moments") {
+                            if (onSourceSearchInteraction()) guideMenu = true
+                        }
+                    }
                 }
                 item(key = "today_visit") { VisitCard(visit, showVisit) }
                 item(key = "today_details") {
@@ -454,31 +474,53 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
 fun ServiceBookChooser(civilDate: LocalDate, onDismiss: () -> Unit, onEveningMatins: (() -> Unit)? = null,
     onSelect: (LocalDate, WorshipKind) -> Unit) {
     val dateTitle = remember(civilDate) { civilDate.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        GuideSheetSystemBars()
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 600.dp).testTag("service_book_chooser"),
-            contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Тексты на " + dateTitle, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("service_chooser_date"))
-                    Text("Выберите службу для чтения. Время начала указано в расписании храма.", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    GuideModalSheet(onDismiss) {
+        LazyColumn(Modifier.fillMaxWidth().testTag("service_book_chooser")
+            .semantics { paneTitle = "Тексты служб" },
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            item("catalog_title") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Тексты на " + dateTitle, style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f).testTag("service_chooser_date").semantics { heading() })
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("service_chooser_close")) {
+                        Icon(Icons.Default.Close, "Закрыть список текстов")
+                    }
+                }
+                Text("Выберите службу для чтения. Время начала уточните в храме.",
+                    Modifier.padding(top = 4.dp, bottom = 16.dp).testTag("service_chooser_hint"),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            itemsIndexed(guideServices, key = { _, kind -> kind.name }) { index, kind ->
+                val hint = when {
+                    kind == WorshipKind.MATINS && onEveningMatins != null -> "Если утреню служат утром"
+                    kind == WorshipKind.VIGIL -> "Вечерня, утреня и первый час вместе"
+                    else -> guideServiceHint(kind)
+                }
+                ServiceChoiceRow(kind, hint, "service_book_choose_" + kind.name.lowercase(Locale.ROOT),
+                    first = index == 0, last = index == guideServices.lastIndex && onEveningMatins == null) {
+                    onDismiss()
+                    onSelect(civilDate, kind)
                 }
             }
-            items(listOf(WorshipKind.LITURGY, WorshipKind.VIGIL, WorshipKind.VESPERS, WorshipKind.MATINS,
-                WorshipKind.HOUR1, WorshipKind.HOUR3, WorshipKind.HOUR6, WorshipKind.HOUR9), key = { it.name }) { worship ->
-                ArrivalAction(worship.title, Icons.Default.MenuBook, { onDismiss(); onSelect(civilDate, worship) },
-                    Modifier.testTag("service_book_choose_" + worship.name.lowercase(Locale.ROOT)), subtitle = when (worship) {
-                        WorshipKind.LITURGY -> "Главная служба с причащением"
-                        WorshipKind.VIGIL -> "Вечерня, утреня и первый час вместе"
-                        WorshipKind.VESPERS -> "Благодарение Богу за прошедший день"
-                        WorshipKind.MATINS -> if (onEveningMatins == null) "Псалмы и песнопения дня" else "Если служат утром"
-                        else -> null
-                    })
-                if (worship == WorshipKind.MATINS && onEveningMatins != null) {
-                    Spacer(Modifier.height(10.dp))
-                    ArrivalAction("Утреня вечером", Icons.Default.NightsStay, { onDismiss(); onEveningMatins() },
-                        Modifier.testTag("service_book_choose_evening_matins"), subtitle = "Текст на следующий церковный день")
+            if (onEveningMatins != null) item("evening_matins") {
+                ServiceChoiceRow(WorshipKind.MATINS, "Текст на следующий церковный день",
+                    "service_book_choose_evening_matins", first = false, last = true, evening = true) {
+                    onDismiss()
+                    onEveningMatins()
+                }
+            }
+            item("catalog_hours") {
+                Text("Короткие службы · Часы", Modifier.padding(top = 20.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium)
+                Text("Число в названии часа не указывает время начала. Прислушайтесь к первым словам.",
+                    Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            itemsIndexed(guideHours, key = { _, kind -> kind.name }) { index, kind ->
+                ServiceChoiceRow(kind, guideServiceHint(kind), "service_book_choose_" + kind.name.lowercase(Locale.ROOT),
+                    first = index == 0, last = index == guideHours.lastIndex) {
+                    onDismiss()
+                    onSelect(civilDate, kind)
                 }
             }
         }

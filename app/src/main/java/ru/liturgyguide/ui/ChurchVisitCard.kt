@@ -65,15 +65,27 @@ private fun SheetTitle(text: String, onClose: () -> Unit, tag: String, onBack: (
         if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("visit_back")) {
             Icon(Icons.Default.ArrowBack, "Назад")
         }
-        Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
+        Text(text, style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
+            else MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp).testTag(tag)) { Icon(Icons.Default.Close, "Закрыть") }
     }
 }
 
+private enum class VisitTarget { INSIDE, OUTSIDE, DIAL, FAVORITE }
+
 @Composable
-private fun VisitRow(label: String, icon: ImageVector, tag: String, note: String? = null, onClick: () -> Unit) {
+private fun VisitRow(label: String, icon: ImageVector, tag: String, note: String? = null,
+    target: VisitTarget = VisitTarget.INSIDE, status: String? = null, onClick: () -> Unit) {
     Surface(onClick = onClick, color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)) {
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag).semantics {
+            role = Role.Button
+            if (status != null) stateDescription = status
+            when (target) {
+                VisitTarget.OUTSIDE -> this.onClick(label = "Открыть в другом приложении", action = null)
+                VisitTarget.DIAL -> this.onClick(label = "Открыть набор номера", action = null)
+                else -> Unit
+            }
+        }) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (LocalDensity.current.fontScale < 1.5f)
@@ -82,15 +94,21 @@ private fun VisitRow(label: String, icon: ImageVector, tag: String, note: String
                 Text(label, style = MaterialTheme.typography.titleSmall)
                 if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            when (target) {
+                VisitTarget.OUTSIDE -> Icon(Icons.Default.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp))
+                VisitTarget.INSIDE -> Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp))
+                else -> Unit
+            }
         }
     }
 }
 
 @Composable
 private fun VisitGroup(body: @Composable ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.fillMaxWidth(), content = body)
+    Surface(color = MaterialTheme.colorScheme.outlineVariant, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp), content = body)
     }
 }
 
@@ -143,7 +161,7 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                                         VisitTopic.CONTACTS -> Icons.Default.Phone
                                         else -> Icons.Default.Place
                                     }
-                                    VisitRow(topic.title, icon, "visit_link_${topic.name}") { open(page) }
+                                    VisitRow(topic.title, icon, "visit_link_${topic.name}", target = VisitTarget.OUTSIDE) { open(page) }
                                 }
                             }
                         }
@@ -172,18 +190,23 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                         }
                     }
                     VisitGroup {
-                        if (map != null) VisitRow("Показать на карте", Icons.Default.Place, "visit_map") { open(map) }
-                        if (dial != null) VisitRow("Позвонить в храм", Icons.Default.Phone, "visit_call", phone) { open("tel:$dial") }
+                        if (map != null) VisitRow("Показать на карте", Icons.Default.Place, "visit_map",
+                            target = VisitTarget.OUTSIDE) { open(map) }
+                        if (dial != null) VisitRow("Позвонить в храм", Icons.Default.Phone, "visit_call", phone,
+                            VisitTarget.DIAL) { open("tel:$dial") }
                         if (link != null) VisitRow(when (link.kind) {
                             ChurchLinkKind.PAGE -> "Страница прихода"
                             ChurchLinkKind.SOURCE -> "Ссылка из карточки храма"
                             else -> link.kind.label
-                        }, Icons.Default.OpenInNew, "visit_website", link.host) { open(link.url) }
+                        }, Icons.Default.Language, "visit_website", link.host, VisitTarget.OUTSIDE) { open(link.url) }
                         MapContacts.vk(vk)?.let { page ->
-                            VisitRow("Страница во ВКонтакте", Icons.Default.OpenInNew, "visit_vk") { open(page) }
+                            VisitRow("Страница во ВКонтакте", Icons.Default.People, "visit_vk",
+                                target = VisitTarget.OUTSIDE) { open(page) }
                         }
                         VisitRow(if (favorite) "Убрать из избранного" else "Добавить в избранное",
-                            if (favorite) Icons.Default.Star else Icons.Default.StarBorder, "visit_favorite", onClick = toggle)
+                            if (favorite) Icons.Default.Star else Icons.Default.StarBorder, "visit_favorite",
+                            target = VisitTarget.FAVORITE, status = if (favorite) "В избранном" else "Не в избранном",
+                            onClick = toggle)
                     }
                     if (source != null && link?.parishPage == true) {
                         ArrivalAction(if (finished > 0) "Сведения с сайта" else "Перед визитом",
@@ -217,7 +240,8 @@ private fun VisitFacts(report: VisitReport, open: (String) -> Unit) {
                 val formatted = if (phone.length != 12) phone else "+7 (${phone.substring(2, 5)}) " +
                     "${phone.substring(5, 8)}-${phone.substring(8, 10)}-${phone.takeLast(2)}"
                 VisitGroup {
-                    VisitRow("Уточнить расписание", Icons.Default.Phone, "visit_schedule_phone", formatted) { open("tel:$phone") }
+                    VisitRow("Уточнить расписание", Icons.Default.Phone, "visit_schedule_phone", formatted,
+                        VisitTarget.DIAL) { open("tel:$phone") }
                 }
             }
             val sources = (fields.mapNotNull { it.second } + listOfNotNull(report.phone)).map { it.source }.distinct()
@@ -249,11 +273,16 @@ internal fun ClarifyScheduleSheet(date: LocalDate, phone: String, links: List<Ch
             if (onHere != null) ChurchObservationAction("clarify_now", onHere)
             VisitGroup {
                 parishPhone(phone)?.let { dial ->
-                    VisitRow("Позвонить в храм", Icons.Default.Phone, "clarify_phone", phone) { open("tel:$dial") }
+                    VisitRow("Позвонить в храм", Icons.Default.Phone, "clarify_phone", phone, VisitTarget.DIAL) { open("tel:$dial") }
                 }
                 links.forEachIndexed { index, link ->
-                    VisitRow(link.kind.label, Icons.Default.OpenInNew,
-                        if (index == 0) "clarify_source" else "clarify_page", link.host) { open(link.url) }
+                    val icon = when (link.kind) {
+                        ChurchLinkKind.IMAGE -> Icons.Default.Image
+                        ChurchLinkKind.PDF, ChurchLinkKind.FILE -> Icons.Default.Description
+                        else -> Icons.Default.Language
+                    }
+                    VisitRow(link.kind.label, icon, if (index == 0) "clarify_source" else "clarify_page",
+                        link.host, VisitTarget.OUTSIDE) { open(link.url) }
                 }
                 if (onVisit != null && parishPhone(phone) == null)
                     VisitRow("Найти контакты", Icons.Default.Place, "clarify_visit", onClick = onVisit)

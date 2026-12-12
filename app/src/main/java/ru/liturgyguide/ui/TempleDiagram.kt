@@ -20,8 +20,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -35,6 +38,22 @@ private val templePoints = listOf(
     TemplePoint(276, 132, "Люди поют сбоку", "Хор",
         "Хор поёт от лица всех, кто собрался в храме. Иногда голоса слышны сбоку, иногда сверху за спиной.")
 )
+private val placeExplanations = templePoints.map { it.meaning }
+
+/** Reserve the longest caption at the actual width and font scale. In a bottom
+ * sheet one extra line otherwise moves every marker while the person is tapping. */
+@Composable
+internal fun TempleExplanation(text: String, variants: List<String>, tag: String) {
+    val style = MaterialTheme.typography.bodyMedium
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = constraints.maxWidth
+        val height = remember(measurer, style, variants, width) {
+            variants.maxOf { measurer.measure(it, style, constraints = Constraints(maxWidth = width)).size.height }
+        }
+        ServiceText(text, Modifier.heightIn(min = with(LocalDensity.current) { height.toDp() }).testTag(tag), style)
+    }
+}
 
 /** A schematic view from the nave. The controls remain 48 dp even when the picture scales. */
 @Composable
@@ -64,10 +83,17 @@ internal fun TempleDiagram(current: Int, select: (Int) -> Unit) {
             }
         }
         val point = templePoints[current]
-        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(point.title, Modifier.testTag("temple_place").semantics { heading() },
-                style = MaterialTheme.typography.titleMedium, color = colors.primary)
-            ServiceText(point.meaning, Modifier.testTag("temple_explanation"), style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp).background(colors.primary, CircleShape)
+                    .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text((current + 1).toString(), Modifier.testTag("temple_place_number"),
+                        style = MaterialTheme.typography.labelLarge, color = colors.onPrimary)
+                }
+                Text(point.title, Modifier.testTag("temple_place").semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium, color = colors.primary)
+            }
+            TempleExplanation(point.meaning, placeExplanations, "temple_explanation")
         }
     }
 }

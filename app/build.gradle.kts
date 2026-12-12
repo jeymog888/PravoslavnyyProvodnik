@@ -12,8 +12,8 @@ android {
         applicationId = "ru.liturgyguide"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.3.0-beta02"
+        versionCode = 20
+        versionName = "1.3.0-beta03"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

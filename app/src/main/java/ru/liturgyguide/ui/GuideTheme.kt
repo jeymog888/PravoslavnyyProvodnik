@@ -126,3 +126,12 @@ internal fun GuideSheetSystemBars() {
         onDispose { view.removeCallbacks(apply); view.removeOnAttachStateChangeListener(listener) }
     }
 }
+
+/** Minimum touch area and upper bounds, never a fixed text height. */
+internal object GuideMetrics {
+    val target = 48.dp
+    val readingWidth = 600.dp
+    val sheetWidth = 640.dp
+    val pageInset = 16.dp
+    val rowGap = 12.dp
+}

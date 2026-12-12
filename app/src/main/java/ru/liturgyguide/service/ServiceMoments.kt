@@ -56,6 +56,15 @@ internal object ServiceMoments {
         ServiceMoment("Хвала Богу", "К концу утрени слышно «Всякое дыхание да хвалит Господа».",
             "Вместе со всем живым человек благодарит Бога. Пение или чтение «Слава в вышних Богу» возвращает к словам ангелов в ночь Рождества.")
     )
+    /** The same audible opening in the short catalogue row and the detailed guide. */
+    fun hourOpening(kind: WorshipKind): String = when (kind) {
+        HOUR1 -> "«Глаголы моя внуши, Господи…»"
+        HOUR3 -> ReadingClue.THIRD_PSALM.label
+        HOUR6 -> ReadingClue.SIXTH_PSALM.label
+        HOUR9 -> "«Коль возлюбленна селения Твоя, Господи Сил…»"
+        else -> error("Expected an Hour")
+    }
+
     private fun hours(kind: WorshipKind): List<ServiceMoment> {
         val focus = when (kind) {
             HOUR1 -> "В начале дня просят Бога направить мысли и дела. Первый час часто читают сразу после утрени."
@@ -64,14 +73,13 @@ internal object ServiceMoments {
             HOUR9 -> "На девятом часе вспоминают смерть Христа на Кресте. В храме эта короткая служба может предшествовать вечерне."
             else -> error("Expected an Hour")
         }
-        val (opening, marker) = when (kind) {
-            HOUR1 -> "«Глаголы моя внуши, Господи…»" to null
-            HOUR3 -> ReadingClue.THIRD_PSALM.label to ReadingClue.THIRD_PSALM
-            HOUR6 -> ReadingClue.SIXTH_PSALM.label to ReadingClue.SIXTH_PSALM
-            else -> "«Коль возлюбленна селения Твоя, Господи Сил…»" to null
+        val marker = when (kind) {
+            HOUR3 -> ReadingClue.THIRD_PSALM
+            HOUR6 -> ReadingClue.SIXTH_PSALM
+            else -> null
         }
         return listOf(
-            ServiceMoment("Псалмы", "Один человек читает подряд три псалма. Начало первого — $opening.", focus, marker),
+            ServiceMoment("Псалмы", "Один человек читает подряд три псалма. Начало первого — ${hourOpening(kind)}.", focus, marker),
             ServiceMoment("Молитвы часа", "Среди молитв слышно «Отче наш», затем многократно «Господи, помилуй».",
                 "Мы приносим Богу свои нужды и просим Его о милости. Название часа связано с древним счётом времени, поэтому оно может не совпадать с часами на телефоне.")
         )

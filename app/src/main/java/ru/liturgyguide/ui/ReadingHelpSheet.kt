@@ -2,11 +2,9 @@ package ru.liturgyguide.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,11 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ru.liturgyguide.model.Parish
 import ru.liturgyguide.model.WorshipKind
@@ -164,7 +159,11 @@ internal fun ReadingHelpSheet(
     val likely = remember(church?.id, date) { signals.firstOrNull { it.hasBasis && !guidance.disputed }?.kind }
     val first = options.firstOrNull()
     val title = when (page) {
-        HelpPage.QUESTION -> if (today) "Что вы видите или слышите?" else "Какую службу вы ищете?"
+        HelpPage.QUESTION -> when {
+            !today -> "Какую службу вы ищете?"
+            expanded -> "Какие слова вы узнали?"
+            else -> "Что вы видите или слышите?"
+        }
         HelpPage.OBSERVE -> scene.question
         HelpPage.ANSWER -> when {
             first == null -> "Подберём другой текст"
@@ -179,7 +178,7 @@ internal fun ReadingHelpSheet(
             else -> "Что вы заметили?"
         }
         HelpPage.BY_CLOCK -> "Что подходит по времени?"
-        HelpPage.TIME -> "Когда начало?"
+        HelpPage.TIME -> "Во сколько начало?"
         HelpPage.NAMES -> "Выберите службу"
         HelpPage.EDIT -> if (canSave) "Мой выбор" else "Когда служат утреню?"
         HelpPage.REMOVE -> "Убрать мой выбор?"
@@ -201,7 +200,9 @@ internal fun ReadingHelpSheet(
             }
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(scroll)
                 .padding(horizontal = 20.dp).padding(bottom = 24.dp).testTag("reading_help")
-                .semantics { paneTitle = title }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                .semantics {
+                    paneTitle = if (page == HelpPage.ANSWER && options.size == 1) "Возможная служба — $title" else title
+                }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HelpHeading(title, page == HelpPage.ANSWER && options.size == 1,
                     if (trail.size > 1 || page == HelpPage.QUESTION && expanded) ::previous else null, onDismiss)
                 if (page in setOf(HelpPage.TIME, HelpPage.EDIT, HelpPage.REMOVE) || !today) {
@@ -337,62 +338,69 @@ internal fun ReadingHelpSheet(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("reading_help_open")) {
                                 Text(readingLabel(first.kind))
                             }
-                            GuideMomentAction(first.kind, answer, "answer_moment", label = "Как узнать этот момент и что дальше")
-                            if (canSave) TextButton(
+                            GuideMomentAction(first.kind, answer, "answer_moment", label = "Как узнать этот момент")
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            if (canSave) OutlinedButton(
                                 onClick = { choose(first.kind, isEveningMatins(first, date)) },
-                                modifier = Modifier.fillMaxWidth().testTag("reading_help_remember")
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("reading_help_remember")
                             ) { Text("Запомнить для себя") }
                         }
                         RetryAnswer(::questions)
                     }
                     HelpPage.TIME -> {
-                        ReadingTimeInput(query, { query = it; error = null }, "reading_help_known_time",
-                            optional = false, issue = error, onInvalid = { error = badTime })
-                        if (knownTime != null) {
+                        val localIssue = if (church != null && knownTime != null &&
+                            ScheduleTime.instant(date, knownTime, zone) == null) invalidLocalTime else null
+                        ServiceTimeField(query, { query = it }, "reading_help_known_time", "reading_help_error",
+                            "Начало", "Например, 930 или 09:30.", if (church == null) "Местное время" else "По времени храма",
+                            localIssue = localIssue)
+                        if (knownTime != null && localIssue == null) {
                             val supported = options.filter { it.hasBasis }
                             Text(if (supported.isEmpty()) "По времени сложно определить службу."
-                                else "Возможные службы в $knownTime", style = MaterialTheme.typography.titleMedium,
+                                else "Возможные службы", style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                            supported.forEach { option ->
-                                ArrivalAction(option.kind.title, Icons.AutoMirrored.Filled.MenuBook, {
-                                    choose(option.kind, isEveningMatins(option, date))
-                                }, Modifier.testTag("at_time_${option.kind.name}"), subtitle = option.reason)
+                            ServiceOptions(supported.map { option ->
+                                ServiceOption(option.kind.title, option.reason, "at_time_${option.kind.name}")
+                            }) { index ->
+                                val option = supported[index]
+                                choose(option.kind, isEveningMatins(option, date))
                             }
                         }
                         TextButton(onClick = { go(HelpPage.NAMES) }, modifier = Modifier.fillMaxWidth()
                             .testTag("reading_help_manual")) { Text("Выбрать по названию") }
                     }
-                    HelpPage.NAMES -> ServiceNames { choose(it) }
+                    HelpPage.NAMES -> ServiceNames(kind.takeIf { trail.getOrNull(trail.lastIndex - 1) == HelpPage.EDIT }) { choose(it) }
                     HelpPage.EDIT -> {
                         val parsed = personalReadingTime(start)
                         val evening = kind == WorshipKind.MATINS && (parsed?.let { LocalTime.parse(it).hour >= 12 } ?: eveningMatins)
+                        val record = church?.let { PersonalReading(it.id, date.toString(), kind, parsed, evening) }
+                        val localIssue = if (record != null && !record.validFor(church)) invalidLocalTime else null
                         if (canSave) {
                             OutlinedButton(onClick = { go(HelpPage.NAMES) }, shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("reading_help_kind")) {
                                 Text(kind.title, Modifier.weight(1f))
                                 Icon(Icons.Default.ExpandMore, "Выбрать службу")
                             }
-                            ReadingTimeInput(start, {
+                            ServiceTimeField(start, {
                                 if (it != start) enteredHere = true
                                 start = it
                                 error = null
-                            }, "reading_help_time",
-                                optional = true, issue = error, onInvalid = { error = badTime })
+                            }, "reading_help_time", "reading_help_error", "Начало", "Если не знаете время, оставьте поле пустым.",
+                                "По времени храма", optional = true, localIssue = localIssue)
                         }
                         if (kind == WorshipKind.MATINS && parsed == null) {
-                            MatinsPeriod(eveningMatins) { eveningMatins = it }
+                            MatinsPeriod(eveningMatins) { eveningMatins = it; error = null }
                         }
-                        val record = church?.let { PersonalReading(it.id, date.toString(), kind, parsed, evening) }
                         if (record != null && onSave != null) {
+                            val valid = localIssue == null && (start.isBlank() || parsed != null)
                             val replacing = existing != null && existing != record
                             if (replacing) Text("Сейчас выбрано · ${existing?.summary()}",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = {
-                                when {
-                                    start.isNotBlank() && parsed == null -> error = badTime
-                                    !record.validFor(church) -> error = "Уточните местное время для этой даты."
-                                    !onSave(date, record) -> error = "Не удалось сохранить выбор на телефоне."
-                                    else -> onDismiss()
+                            error?.let { TimeFormError(it, "reading_help_error") }
+                            Button(enabled = valid, onClick = {
+                                if (valid) {
+                                    if (onSave(date, record)) onDismiss()
+                                    else error = "Не удалось сохранить выбор на телефоне. Попробуйте ещё раз."
                                 }
                             }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                 .testTag("reading_help_save")) {
@@ -416,7 +424,7 @@ internal fun ReadingHelpSheet(
                     HelpPage.REMOVE -> {
                         Text("${existing?.summary().orEmpty()} · только ваша запись на телефоне. Расписание храма сохранится.",
                             style = MaterialTheme.typography.bodyMedium)
-                        error?.let { HelpError(it) }
+                        error?.let { TimeFormError(it, "reading_help_error") }
                         Button(onClick = {
                             if (onSave?.invoke(date, null) == true) onDismiss() else error = "Не удалось убрать запись."
                         }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -445,7 +453,7 @@ private fun HelpHeading(title: String, result: Boolean, back: (() -> Unit)?, clo
         if (result) {
             Column(modifier) {
                 Text("Возможная служба", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(title, Modifier.testTag("reading_help_result"), style = MaterialTheme.typography.titleMedium,
+                Text(title, Modifier.testTag("reading_help_result").semantics { heading() }, style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary)
             }
         } else Text(title, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
@@ -532,8 +540,8 @@ private fun ClueChoices(clues: List<ReadingClue>, expanded: Boolean, toggle: () 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FlowActions(content: @Composable () -> Unit) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+private fun FlowActions(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
 }
 
@@ -551,7 +559,7 @@ private fun KnownDetails(byTime: () -> Unit, byName: () -> Unit) {
 @Composable
 private fun OtherReadings(options: List<ReadingSuggestion>, date: LocalDate, audible: Boolean = false,
     select: (WorshipKind, Boolean) -> Unit) {
-    options.forEachIndexed { index, item ->
+    ServiceOptions(options.mapIndexed { index, item ->
         val evening = isEveningMatins(item, date)
         val label = if (item.kind == WorshipKind.MATINS && evening) "Утреня вечером" else item.kind.title
         val description = if (!audible) item.reason else when (item.kind) {
@@ -559,8 +567,10 @@ private fun OtherReadings(options: List<ReadingSuggestion>, date: LocalDate, aud
             WorshipKind.VIGIL -> "Сначала поют «Свете тихий…», а позже один чтец читает шесть псалмов"
             else -> ServiceMoments.forService(item.kind).first().cue
         }
-        ArrivalAction(label, Icons.AutoMirrored.Filled.MenuBook, { select(item.kind, evening) },
-            Modifier.testTag("reading_help_alternative_$index"), subtitle = description)
+        ServiceOption(label, description, "reading_help_alternative_$index")
+    }) { index ->
+        val item = options[index]
+        select(item.kind, isEveningMatins(item, date))
     }
 }
 
@@ -572,22 +582,25 @@ private fun RetryAnswer(retry: () -> Unit) {
 }
 
 @Composable
-private fun ServiceNames(select: (WorshipKind) -> Unit) {
-    listOf(WorshipKind.LITURGY, WorshipKind.VIGIL, WorshipKind.VESPERS, WorshipKind.MATINS).forEach { item ->
+private fun ServiceNames(current: WorshipKind?, select: (WorshipKind) -> Unit) {
+    val services = listOf(WorshipKind.LITURGY, WorshipKind.VIGIL, WorshipKind.VESPERS, WorshipKind.MATINS)
+    ServiceOptions(services.map { item ->
         val detail = when (item) {
             WorshipKind.LITURGY -> "Служба, на которой причащаются"
             WorshipKind.VIGIL -> "Вечерня и утреня вместе"
             WorshipKind.VESPERS -> "Благодарят за прошедший день"
             else -> "Читают шесть псалмов. Бывает и вечером"
         }
-        ArrivalAction(item.title, Icons.AutoMirrored.Filled.MenuBook, { select(item) }, Modifier.testTag("choose_${item.name}"),
-            subtitle = detail)
+        ServiceOption(item.title, detail, "choose_${item.name}", current?.let { it == item })
+    }) { select(services[it]) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Часы", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        Text("Так называют короткие службы. Номер часа не указывает время начала.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Text("Часы", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
     FlowActions {
         listOf(WorshipKind.HOUR1, WorshipKind.HOUR3, WorshipKind.HOUR6, WorshipKind.HOUR9).forEach { item ->
-            OutlinedButton(onClick = { select(item) }, modifier = Modifier.heightIn(min = 48.dp)
-                .testTag("choose_${item.name}")) { Text(item.title) }
+            TimeChoice(item.title, item == current, "choose_${item.name}") { select(item) }
         }
     }
 }
@@ -595,42 +608,45 @@ private fun ServiceNames(select: (WorshipKind) -> Unit) {
 @Composable
 private fun MatinsPeriod(evening: Boolean, change: (Boolean) -> Unit) {
     Text("Для утрени вечером нужен текст следующего церковного дня.", style = MaterialTheme.typography.bodyMedium)
-    FlowActions {
-        FilterChip(!evening, { change(false) }, label = { Text("Утром") }, modifier = Modifier.testTag("matins_morning"))
-        FilterChip(evening, { change(true) }, label = { Text("Вечером") }, modifier = Modifier.testTag("matins_evening"))
+    FlowActions(Modifier.selectableGroup()) {
+        TimeChoice("Утром", !evening, "matins_morning") { change(false) }
+        TimeChoice("Вечером", evening, "matins_evening") { change(true) }
     }
 }
 
-private const val badTime = "Проверьте время. Например, 09:30."
+private const val invalidLocalTime = "Уточните местное время для этой даты."
 
-@Composable
-private fun HelpError(message: String) {
-    Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("reading_help_error")
-        .semantics { liveRegion = LiveRegionMode.Polite })
-}
+private data class ServiceOption(val title: String, val detail: String, val tag: String, val current: Boolean? = null)
 
+/** Keep the descriptions on one reading edge. The current item only exists during an edit. */
 @Composable
-private fun ReadingTimeInput(input: String, update: (String) -> Unit, tag: String, optional: Boolean,
-    issue: String?, onInvalid: () -> Unit) {
-    val focus = LocalFocusManager.current
-    val normalized = personalReadingTime(input)
-    val invalid = issue ?: badTime.takeIf { normalized == null && input.trim().length >= 4 }
-    OutlinedTextField(input, { if (it.length <= 32) update(it) }, label = { Text("Начало") },
-        singleLine = true, isError = invalid != null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = {
-            if (normalized != null) update(normalized) else if (!optional || input.isNotBlank()) onInvalid()
-            focus.clearFocus()
-        }),
-        trailingIcon = if (input.isEmpty()) null else ({ IconButton(onClick = { update("") }) {
-            Icon(Icons.Default.Close, "Очистить время")
-        } }),
-        supportingText = {
-            if (invalid == null) Text(when {
-                normalized != null -> "По времени храма · $normalized"
-                optional -> "Можно оставить пустым или ввести 930"
-                else -> "По времени храма. Можно ввести 930"
-            })
-        }, modifier = Modifier.fillMaxWidth().testTag(tag))
-    if (invalid != null) HelpError(invalid)
+private fun ServiceOptions(items: List<ServiceOption>, select: (Int) -> Unit) {
+    if (items.isEmpty()) return
+    val large = LocalDensity.current.fontScale >= 1.3f
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
+        Column {
+            items.forEachIndexed { index, item ->
+                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                val active = item.current == true
+                Surface(onClick = { select(index) },
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(item.tag)
+                        .semantics {
+                            role = Role.Button
+                            if (item.current != null) selected = item.current
+                        }) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall)
+                            Text(item.detail, style = MaterialTheme.typography.bodySmall,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (active) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
+                        else if (!large) Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
 }

@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -31,11 +34,17 @@ class ContinuousReaderFlowTest {
 
     @Test fun scrollingIntoAnotherPartChangesItsTitleAndExplanationWithoutOpeningANewSession() {
         val h = launch("beginning")
+        listOf("player_original_tab", "player_text_tab", "player_meaning_tab").forEach { tag ->
+            compose.onNodeWithTag(tag).assertHeightIsAtLeast(48.dp)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        }
+        compose.onNodeWithTag("player_text_tab").assertIsSelected()
+        captureReadingScreen("80-common-reader")
         val target = h.feed.plan.stages.first { it.id == "creed" }
         val generation = h.player.generation
         browseTo(h.feed.stageIndex(target.id))
         compose.onNodeWithTag("current_stage_title", useUnmergedTree = true).assertTextEquals(target.name)
-        compose.onNodeWithTag("player_meaning_tab").performClick()
+        compose.onNodeWithTag("player_meaning_tab").performClick().assertIsSelected()
         compose.onNodeWithText(target.description).assertIsDisplayed()
         compose.onNodeWithTag("return_to_text").performClick()
         compose.onNodeWithTag("current_stage_title", useUnmergedTree = true).assertTextEquals(target.name)
@@ -80,6 +89,23 @@ class ContinuousReaderFlowTest {
         compose.onNodeWithTag("play_lyrics").performClick()
         compose.runOnIdle { assertEquals(accepted, h.current); assertFalse(h.current.state.isPlaying) }
         compose.onNodeWithText("Не удалось сохранить место. Попробуйте ещё раз").assertIsDisplayed()
+    }
+
+    @Test fun rejectedStartAtTheCurrentPlaceShowsAnErrorAndAllowsRetry() {
+        val h = launch("creed")
+        val accepted = h.current
+        compose.runOnIdle { h.writable = false }
+        compose.onNodeWithTag("play_lyrics").performClick()
+        compose.onNodeWithTag("reader_bookmark_error").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.runOnIdle {
+            assertEquals(accepted, h.current)
+            assertFalse(h.current.state.isPlaying)
+            h.writable = true
+        }
+        compose.onNodeWithTag("play_lyrics").performClick()
+        compose.onNodeWithTag("reader_bookmark_error").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(h.current.state.isPlaying) }
     }
 
     @Test fun tappingALineChoosesItAndPlayDoesNotReturnToThePreviousViewportAnchor() {

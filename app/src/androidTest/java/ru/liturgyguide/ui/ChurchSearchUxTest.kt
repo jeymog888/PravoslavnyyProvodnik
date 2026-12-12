@@ -1,6 +1,11 @@
 package ru.liturgyguide.ui
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -9,9 +14,13 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.liturgyguide.model.ParishService
 import ru.liturgyguide.service.ChurchSelectionResult
 import ru.liturgyguide.service.SavedChurchRecord
 import ru.liturgyguide.service.discovery.*
+import ru.liturgyguide.service.schedule.InternetService
+import ru.liturgyguide.service.schedule.SchedulePublication
+import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class ChurchSearchUxTest {
@@ -53,13 +62,26 @@ class ChurchSearchUxTest {
             return compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithTag("discovery_nearby").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("discovery_mode_name").assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        compose.onNodeWithTag("discovery_mode_city").assertIsNotSelected()
         compose.onNodeWithTag("discovery_group_FAVORITES").assertIsDisplayed()
+        val choose = compose.onNodeWithTag("discovery_saved_${favorite.id}").assertHasClickAction().getBoundsInRoot()
+        val star = compose.onNodeWithTag("favorite_${favorite.id}").assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "В избранном"))
+        assertTrue("Separate favorite and selection", star.getBoundsInRoot().left - choose.right >= 12.dp)
+        star.performClick()
+        compose.runOnIdle { assertTrue(selected.isEmpty()); assertTrue(requests.isEmpty()) }
         captureReadingScreen("52-church-search")
         reveal("discovery_group_SAVED").assertTextEquals("Сохранённые храмы")
         reveal("discovery_group_CATALOG").assertTextEquals("В каталоге на телефоне")
         reveal("discovery_saved_${catalog.id}").assertTextContains(catalog.name)
         content.performScrollToIndex(0)
+        compose.onNodeWithTag("discovery_query").performTextReplacement("Б")
+        compose.onNodeWithText("Введите ещё один символ", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("discovery_submit").assertIsNotEnabled()
         compose.onNodeWithTag("discovery_query").performTextReplacement("Баум")
+        compose.onNodeWithText("Введите ещё один символ", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("discovery_saved_empty").assertDoesNotExist()
         compose.runOnIdle { assertTrue(requests.isEmpty()); assertTrue(selected.isEmpty()) }
         compose.onNodeWithTag("discovery_query").performImeAction()
@@ -72,5 +94,103 @@ class ChurchSearchUxTest {
             assertEquals(listOf(catalog.id), selected)
             assertEquals(listOf("Баум"), requests)
         }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun saveBringsTheMissingFieldAndItsExplanationTogetherThenAcceptsTheCorrection() {
+        val saved = mutableListOf<SavedChurchRecord>()
+        compose.setContent {
+            GuideTheme(false) {
+                ModalBottomSheet(onDismissRequest = { fail() },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                    GuideSheetSystemBars()
+                    SavedChurchForm(onCancel = { fail() }, onSave = { record ->
+                        saved += record
+                        ChurchSelectionResult.SELECTED
+                    })
+                }
+            }
+        }
+        fun save() {
+            compose.onNodeWithTag("save_new_church").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        fun checkField(tag: String, message: String) {
+            val field = compose.onNodeWithTag(tag).assertIsFocused().assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+            val explanation = compose.onNodeWithTag("new_church_error").assertTextEquals(message).assertIsDisplayed()
+            val gap = explanation.getUnclippedBoundsInRoot().top - field.getUnclippedBoundsInRoot().bottom
+            assertTrue("Error must be adjacent to its field", gap >= 0.dp && gap <= 8.dp)
+            compose.runOnIdle { assertTrue(saved.isEmpty()) }
+        }
+        save()
+        checkField("new_church_name", "Введите название храма")
+        captureReadingScreen("73-church-form-error")
+        compose.onNodeWithTag("new_church_name").performTextReplacement("Никольский храм")
+        compose.onNodeWithTag("new_church_error").assertDoesNotExist()
+        save()
+        checkField("new_church_city", "Укажите город или населенный пункт")
+        compose.onNodeWithTag("new_church_city").performTextReplacement("Тверь")
+        save()
+        compose.runOnIdle {
+            assertEquals("Никольский храм", saved.single().name)
+            assertEquals("Тверь", saved.single().city)
+        }
+    }
+
+    @Test fun sourceEditorKeepsAnInvalidLinkLocalUntilItIsFixedAndSubmittedOnce() {
+        val submitted = mutableListOf<String>()
+        compose.setContent {
+            GuideTheme(false) {
+                ScheduleSourceSheet("nikola", "Никольский храм", "", false, onDismiss = { fail() },
+                    onSubmit = { submitted += it })
+            }
+        }
+        fun show(tag: String): SemanticsNodeInteraction {
+            compose.onNodeWithTag("schedule_source_content").performScrollToNode(hasTestTag(tag))
+            return compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        }
+        show("schedule_website_input").performTextReplacement("приход")
+        show("save_schedule_website").performClick()
+        compose.onNodeWithTag("schedule_website_input").assertIsDisplayed().assertTextContains("приход")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        captureReadingScreen("74-church-source-error")
+        show("save_schedule_website").assertIsNotEnabled()
+        compose.runOnIdle { assertTrue(submitted.isEmpty()) }
+        val url = "https://parish.example/schedule/"
+        show("schedule_website_input").performTextReplacement(url)
+        show("save_schedule_website").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf(url), submitted) }
+    }
+
+    @Test fun changedAgendaKeepsItsWarningVisibleAndDisablesOldDates() {
+        val day = LocalDate.of(2026, 12, 12)
+        val service = ParishService(day.toString(), "08:00", "Часы. Литургия", "service_block")
+        val publication = SchedulePublication("nikola", "Europe/Moscow", "https://parish.example/",
+            "https://parish.example/schedule/", "2026-12-11T05:10:00Z",
+            listOf(InternetService(service.date, service.time, service.title, service.kind)), knownPartial = true)
+        val agenda = ScheduleAgenda("nikola", publication, publication.sourceUrl, day, true,
+            listOf(AgendaDay(day, listOf(service))))
+        val valid = mutableStateOf(true)
+        val opened = mutableListOf<ParishService>()
+        compose.setContent {
+            GuideTheme(true) {
+                ScheduleAgendaSheet("Никольский храм", agenda, valid.value, onDismiss = { fail() },
+                    onOpenService = { opened += it }, onOpenSource = { fail() })
+            }
+        }
+        val list = compose.onNodeWithTag("schedule_agenda_list")
+        val entry = agendaServiceTag(service)
+        compose.onNodeWithText("Не все записи удалось прочитать").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag(entry))
+        compose.onNodeWithTag(entry).assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf(service), opened) }
+        captureReadingScreen("75-church-agenda")
+        compose.runOnIdle { valid.value = false }
+        compose.onNodeWithText("Расписание изменилось").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag(entry))
+        compose.onNodeWithTag(entry).assertIsNotEnabled()
+        list.performScrollToNode(hasTestTag("schedule_agenda_source"))
+        compose.onNodeWithTag("schedule_agenda_source").assertIsNotEnabled()
     }
 }

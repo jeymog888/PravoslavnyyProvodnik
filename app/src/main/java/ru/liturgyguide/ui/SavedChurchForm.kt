@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
@@ -56,6 +59,30 @@ private val russianZones = listOf(
     "Asia/Magadan" to "Магадан", "Asia/Kamchatka" to "Камчатка"
 )
 
+// The field and its explanation travel together when focus returns from Save.
+// Keep the explanation a separate accessible node, including at a large text scale.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChurchField(problem: String?, content: @Composable () -> Unit) {
+    val reveal = remember { BringIntoViewRequester() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(reveal), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        content()
+        if (problem != null) {
+            ChurchFormError(problem)
+            LaunchedEffect(problem) {
+                withFrameNanos { }
+                reveal.bringIntoView()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChurchFormError(message: String) {
+    Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag("new_church_error").semantics { liveRegion = LiveRegionMode.Polite })
+}
+
 @Composable
 internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -> ChurchSelectionResult,
     initialRecord: SavedChurchRecord? = null, suggestedCity: String = "") {
@@ -92,8 +119,11 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
     val websiteFocus = remember { FocusRequester() }
     val done = KeyboardActions(onDone = { focus.clearFocus() })
     val invalidWebsite = website.isNotBlank() && !SavedChurchCodec.isSafeWebsite(website.trim())
+    val nameError = error?.takeIf { editDetails && name.isBlank() }
+    val cityError = error?.takeIf { editDetails && name.isNotBlank() && cityRequired && city.isBlank() }
+    val websiteError = error?.takeIf { nameError == null && cityError == null && !imported && showWebsite && invalidWebsite }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 24.dp)
+    Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
         .padding(bottom = 32.dp).testTag("add_church_form"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(if (imported) "Проверьте храм" else "Добавить храм", style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() })
@@ -111,14 +141,18 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
         }
         if (editDetails) {
             val nextField = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next)
-            OutlinedTextField(name, { if (it.length <= SavedChurchCodec.MAX_NAME_LENGTH) name = it; error = null }, label = { Text("Название храма") },
-                modifier = Modifier.fillMaxWidth().focusRequester(nameFocus).testTag("new_church_name"), singleLine = true,
-                isError = error != null && name.isBlank(),
-                shape = MaterialTheme.shapes.medium, keyboardOptions = nextField)
-            OutlinedTextField(city, { if (it.length <= SavedChurchCodec.MAX_CITY_LENGTH) city = it; error = null }, label = { Text(if (cityRequired) "Город или село" else "Город, если знаете") },
-                modifier = Modifier.fillMaxWidth().focusRequester(cityFocus).testTag("new_church_city"), singleLine = true,
-                isError = error != null && name.isNotBlank() && cityRequired && city.isBlank(),
-                shape = MaterialTheme.shapes.medium, keyboardOptions = nextField)
+            ChurchField(nameError) {
+                OutlinedTextField(name, { if (it.length <= SavedChurchCodec.MAX_NAME_LENGTH) name = it; error = null },
+                    label = { Text("Название храма") }, isError = nameError != null,
+                    modifier = Modifier.fillMaxWidth().focusRequester(nameFocus).testTag("new_church_name"), singleLine = true,
+                    shape = MaterialTheme.shapes.medium, keyboardOptions = nextField)
+            }
+            ChurchField(cityError) {
+                OutlinedTextField(city, { if (it.length <= SavedChurchCodec.MAX_CITY_LENGTH) city = it; error = null },
+                    label = { Text(if (cityRequired) "Город или село" else "Город, если знаете") }, isError = cityError != null,
+                    modifier = Modifier.fillMaxWidth().focusRequester(cityFocus).testTag("new_church_city"), singleLine = true,
+                    shape = MaterialTheme.shapes.medium, keyboardOptions = nextField)
+            }
             OutlinedTextField(address, { if (it.length <= SavedChurchCodec.MAX_ADDRESS_LENGTH) address = it; error = null }, label = { Text("Адрес, если знаете") },
                 modifier = Modifier.fillMaxWidth().testTag("new_church_address"), singleLine = true,
                 shape = MaterialTheme.shapes.medium, keyboardOptions = if (showWebsite && !imported) nextField else nextField.copy(imeAction = ImeAction.Done),
@@ -131,15 +165,19 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
                 Spacer(Modifier.width(8.dp))
                 Text("Знаю сайт прихода")
             } else {
-                OutlinedTextField(website, { value ->
-                    if (value.length <= 2048) website = value
-                    error = null
-                }, singleLine = true, label = { Text("Ссылка на расписание") },
-                    placeholder = { Text("https://") }, isError = error != null && invalidWebsite,
-                    supportingText = { Text("После выбора храма проверим эту страницу. Поле можно оставить пустым.") },
-                    shape = MaterialTheme.shapes.medium,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    keyboardActions = done, modifier = Modifier.fillMaxWidth().focusRequester(websiteFocus).testTag("new_church_site"))
+                ChurchField(websiteError) {
+                    OutlinedTextField(website, { value ->
+                        if (value.length <= 2048) website = value
+                        error = null
+                    }, singleLine = true, label = { Text("Ссылка на расписание") },
+                        placeholder = { Text("https://") }, isError = websiteError != null,
+                        supportingText = if (websiteError != null) null else {
+                            { Text("Можно оставить пустым. Сайт проверим после выбора храма.") }
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                        keyboardActions = done, modifier = Modifier.fillMaxWidth().focusRequester(websiteFocus).testTag("new_church_site"))
+                }
                 if (initialRecord == null && website.isEmpty()) LaunchedEffect(Unit) { websiteFocus.requestFocus() }
             }
         }
@@ -190,8 +228,7 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
                 latitude = lat; longitude = lon; accuracy = meters
                 if (pickerZone == null && !otherZone) ChurchTimeZone.at(GeoPoint(lat, lon))?.let { timezone = it }
             }, onClear = { latitude = null; longitude = null; accuracy = null })
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag("new_church_error").semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (nameError == null && cityError == null && websiteError == null) error?.let { ChurchFormError(it) }
         Button(onClick = {
             when {
                 name.isBlank() -> { error = "Введите название храма"; if (editDetails) nameFocus.requestFocus() }
@@ -216,7 +253,7 @@ internal fun SavedChurchForm(onCancel: () -> Unit, onSave: (SavedChurchRecord) -
                 }
             }
         }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("save_new_church")) { Text(if (imported) "Выбрать этот храм" else "Сохранить и выбрать") }
-        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("cancel_new_church")) { Text("Отмена") }
+        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cancel_new_church")) { Text("Отмена") }
     }
 }
 

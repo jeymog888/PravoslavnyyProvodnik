@@ -3,6 +3,8 @@ package ru.liturgyguide.ui
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -57,6 +59,7 @@ class BookServiceFitFlowTest {
         settle()
         compose.onNodeWithTag("book_content").assertDoesNotExist()
         compose.onNodeWithTag("book_service_fit_book_title").assertTextEquals("Славословная утреня")
+        compose.onNodeWithTag("book_service_fit_explanation").assertTextContains("полиелей — торжественная часть утрени", substring = true)
         assertEquals(previous, preferences.all)
 
         restoration.emulateSavedInstanceStateRestore()
@@ -108,7 +111,11 @@ class BookServiceFitFlowTest {
         compose.onNodeWithTag("book_service_fit_choose_memory").performScrollTo().performClick()
         compose.onNodeWithTag("book_service_fit_variant_5").performScrollTo().performClick()
         settle()
-        compose.onNodeWithTag("book_service_fit_error").assertExists()
+        val error = compose.onNodeWithTag("book_service_fit_error").assertExists()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        val rejected = compose.onNodeWithTag("book_service_fit_variant_5")
+        assertTrue("The message belongs next to the rejected choice",
+            error.getUnclippedBoundsInRoot().top >= rejected.getUnclippedBoundsInRoot().bottom)
         compose.onNodeWithTag("book_content").assertDoesNotExist()
         assertEquals(key, route.value.activeKey)
         assertEquals(journey, route.value.journeyContext)

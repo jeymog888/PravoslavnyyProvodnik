@@ -46,13 +46,14 @@ internal fun GuideMap(kind: WorshipKind, current: Int, select: (Int) -> Unit) {
             stops.forEachIndexed { index, stop ->
                 val selected = index == active
                 Surface(selected = selected, onClick = { select(stop.start) },
-                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("moment_group_$index")
                         .semantics { role = Role.Tab; onClick(label = "К началу раздела «${stop.label}»", action = null) }) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        GuideGlyph(stop.sign)
+                        GuideGlyph(stop.sign, monochrome = selected)
                         Text(stop.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                         if (selected) Text("✓", Modifier.clearAndSetSemantics { })
                     }
@@ -65,15 +66,15 @@ internal fun GuideMap(kind: WorshipKind, current: Int, select: (Int) -> Unit) {
         stops.forEachIndexed { index, stop ->
             val selected = index == active
             Surface(selected = selected, onClick = { select(stop.start) },
-                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("moment_group_$index")
                     .semantics { role = Role.Tab; onClick(label = "К началу раздела «${stop.label}»", action = null) }) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    GuideGlyph(stop.sign)
+                    GuideGlyph(stop.sign, monochrome = selected)
                     Text(stop.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
                     if (selected) HorizontalDivider(Modifier.width(22.dp), color = LocalContentColor.current, thickness = 2.dp)
                     else Spacer(Modifier.height(2.dp))
@@ -84,9 +85,9 @@ internal fun GuideMap(kind: WorshipKind, current: Int, select: (Int) -> Unit) {
 }
 
 @Composable
-internal fun GuideGlyph(sign: GuideSign) {
+internal fun GuideGlyph(sign: GuideSign, monochrome: Boolean = false) {
     val ink = LocalContentColor.current
-    val accent = MaterialTheme.colorScheme.secondary
+    val accent = if (monochrome) ink else MaterialTheme.colorScheme.secondary
     Canvas(Modifier.size(25.dp)) {
         scale(size.width / 28f, size.height / 28f, Offset.Zero) {
             fun line(x: Float, y: Float, u: Float, v: Float, warm: Boolean = false) =

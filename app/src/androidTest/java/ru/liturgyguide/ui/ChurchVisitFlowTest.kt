@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -94,10 +97,19 @@ class ChurchVisitFlowTest {
         start()
         compose.onNodeWithTag("church_schedule_empty").assertIsDisplayed()
         captureReadingScreen("53-visit-day")
+        page("church_suggestion_status")
+        compose.onNodeWithText("Возможная служба").assertIsDisplayed()
+        compose.onNodeWithTag("church_service_time").assertDoesNotExist()
         page("church_visit").assertHeightIsAtLeast(48.dp).performClick()
         compose.waitForIdle()
         captureReadingScreen("54-visit")
+        compose.onNodeWithTag("visit_favorite")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Не в избранном"))
         tap("visit_favorite")
+        compose.onNodeWithTag("visit_favorite")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "В избранном"))
+        val dial = compose.onNodeWithTag("visit_call").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        assertEquals("Открыть набор номера", dial.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         compose.runOnIdle { assertTrue(favorite.value); assertTrue(opened.isEmpty()); assertEquals(0, calls.get()) }
         tap("visit_map")
         tap("visit_call")
@@ -149,6 +161,7 @@ class ChurchVisitFlowTest {
                 ParishService(date.toString(), "17:00", "Всенощное бдение", "vigil")))
         start()
         compose.onNodeWithTag("church_service_time").assertTextEquals("08:00").assertIsDisplayed()
+        compose.onNodeWithTag("church_suggestion_status").assertDoesNotExist()
         compose.onNodeWithTag("church_open_service").assertIsDisplayed()
         captureReadingScreen("57-visit-schedule")
         page("church_recognize_now").performClick()

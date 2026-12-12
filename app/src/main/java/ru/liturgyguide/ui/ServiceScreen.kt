@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,7 +22,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -216,7 +219,7 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
     fun playOrPause() {
         if (!owner.matches(player)) return
         if (player.reading?.state?.isPlaying == true) {
-            player.pause(owner.generation)
+            failedSave = !player.pause(owner.generation)
             return
         }
         if (meaning) { meaning = false; return }
@@ -239,10 +242,10 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
             viewport.playStartOffset = viewport.scroll.firstVisibleItemScrollOffset
             viewport.playStartElapsedQuarterMillis = player.reading?.state?.elapsedQuarterMillis ?: 0L
         }
-        if (player.play(owner.generation)) {
+        failedSave = !player.play(owner.generation)
+        if (!failedSave) {
             viewport.manual = false
             viewport.touched = false
-            failedSave = false
         }
     }
 
@@ -316,20 +319,23 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
         val fontScale = LocalDensity.current.fontScale
         val compact = maxHeight < 500.dp || fontScale >= 1.8f || (maxWidth < 360.dp && fontScale > 1.25f)
         Column(Modifier.fillMaxSize().testTag("service_book")) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (compact) 2.dp else 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { leave(onBack) }, Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "К службе")
                 }
-                Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable { leave(onSelectStage) }
+                Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable { leave(onSelectStage) }
                     .testTag("open_map").semantics { role = Role.Button; contentDescription = "Порядок службы"; stateDescription = visibleStage.name },
-                    verticalArrangement = Arrangement.Center) {
-                    Text(if (compact) visibleStage.shortTitle else visibleStage.name,
-                        Modifier.testTag("current_stage_title").semantics { heading() },
-                        style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    if (!compact) Text("${reading.plan.stages.indexOf(visibleStage) + 1} из ${reading.plan.stages.size} · Порядок службы",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (compact) visibleStage.shortTitle else visibleStage.name,
+                            Modifier.testTag("current_stage_title").semantics { heading() },
+                            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        if (!compact) Text("${reading.plan.stages.indexOf(visibleStage) + 1} из ${reading.plan.stages.size} · Порядок службы",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 Box {
                     IconButton(onClick = { menu = true }, Modifier.size(48.dp).testTag("player_menu")) {
@@ -369,19 +375,14 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
                     }
                     }
                 }
-            } else Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            } else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Оригинал", "Русский", "Смысл").forEachIndexed { index, label ->
-                    val selected = mode == index
-                    Surface(color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                        TextButton(onClick = { chooseMode(index) }, enabled = index != 0 || visibleOriginalAvailable,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .testTag(listOf("player_original_tab", "player_text_tab", "player_meaning_tab")[index])
-                                .semantics { this.selected = selected }) {
-                            Text(label, style = MaterialTheme.typography.labelLarge, color = LocalContentColor.current)
-                        }
+                    GuideTab(active = mode == index, onSelect = { chooseMode(index) },
+                        enabled = index != 0 || visibleOriginalAvailable, modifier = Modifier.weight(1f)
+                            .testTag(listOf("player_original_tab", "player_text_tab", "player_meaning_tab")[index])) {
+                        Text(label, Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -427,12 +428,18 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
                                     }
                                     is ServiceBookItem.Line -> {
                                         val selected = reading.segment.let { it is PlaybackSegment.Text && it.lineId == item.line.id }
+                                        val marker = MaterialTheme.colorScheme.primary
                                         item.line.speaker?.let { Text(it, style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(bottom = 8.dp).testTag("feed_speaker_${item.line.id}")) }
                                         Text(readerLineText(item.line, original),
                                             Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("feed_line_${item.line.id}")
-                                                .clickable {
+                                                .drawBehind {
+                                                    // Use the existing page margin so selecting a line never reflows it.
+                                                    if (selected) drawLine(marker, Offset(-12.dp.toPx(), 5.dp.toPx()),
+                                                        Offset(-12.dp.toPx(), size.height - 5.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+                                                }
+                                                .clickable(onClickLabel = "Читать с этого места") {
                                                     if (owner.matches(player)) {
                                                         viewport.browse()
                                                         if (savePlace(item)) {
@@ -442,7 +449,7 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
                                                     }
                                                 }.semantics { this.selected = selected; role = Role.Button },
                                             fontSize = 25.sp, lineHeight = 36.sp,
-                                            fontWeight = if (selected && reading.state.isPlaying) FontWeight.Medium else FontWeight.Normal,
+                                            fontWeight = FontWeight.Normal,
                                             color = if (selected && reading.state.isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                                     }
                                     is ServiceBookItem.Guidance -> {
@@ -508,7 +515,9 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
             val primaryTag = when { meaning -> "return_to_text"; missing -> "continue_missing_reading"; end -> "finish_reading"; else -> "play_lyrics" }
             Surface(color = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = if (compact) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (failedSave) Text("Не удалось сохранить место. Попробуйте ещё раз", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (failedSave) Text("Не удалось сохранить место. Попробуйте ещё раз",
+                        Modifier.testTag("reader_bookmark_error").semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     if (reading.state.isPlaying && !compact) Text("Автопрокрутка · примерный темп",
                         Modifier.testTag("reading_status"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (compact) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -540,7 +549,7 @@ fun ServiceScreen(player: ServicePlayerState, onStageChange: (String) -> Unit,
         CompositionLocalProvider(LocalDensity provides requestedDensity) { Text("Автопрокрутка") }
     }, text = {
         CompositionLocalProvider(LocalDensity provides requestedDensity) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Текст движется без звука, с примерной скоростью службы. Любая ручная прокрутка остановит его")
             PlaybackSpeed.entries.forEach { speed ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { player.changeSpeed(speed, owner.generation) }

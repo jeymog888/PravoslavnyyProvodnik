@@ -3,10 +3,12 @@ package ru.liturgyguide.ui
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -151,12 +153,15 @@ class BookClueNavigationTest {
 
     @Test fun onlyAnExplicitTapOpensTheMatchedWords() {
         open()
+        val modeButton = compose.onNodeWithTag("book_mode_meaning").assertIsDisplayed().getBoundsInRoot()
         captureReadingScreen("10-reader-before")
         val target = requireNotNull(BookClueTarget.find(book, ReadingClue.COMMUNION))
         compose.onNodeWithTag("book_clue_open").performClick()
         settle()
         compose.onNodeWithTag("book_clue_open").assertDoesNotExist()
         compose.onNodeWithTag("book_chapter", useUnmergedTree = true).assertTextEquals("Причащение народа в храме")
+        assertEquals("The two-line chapter must not move the mode buttons", modeButton,
+            compose.onNodeWithTag("book_mode_meaning").getBoundsInRoot())
         compose.onNodeWithTag("book_block_${target.blockId}", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(target.blockId, store.last(parish)?.blockId)
         val displayed = compose.onNodeWithTag("book_text_${target.blockId}", useUnmergedTree = true)
@@ -167,7 +172,20 @@ class BookClueNavigationTest {
         compose.onNodeWithTag("book_mode_meaning").performClick()
         settle()
         compose.onNodeWithTag("book_meaning_title").assertIsDisplayed()
+        val excerpt = compose.onNodeWithTag("book_meaning_excerpt", useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        excerpt.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get -> assertTrue(get(layouts)) }
+        val hasMore = layouts.single().hasVisualOverflow
+        val toggle = compose.onNodeWithTag("book_meaning_excerpt_toggle")
+        if (hasMore) toggle.assertExists().assertHasClickAction() else toggle.assertDoesNotExist()
         captureReadingScreen("12-reader-meaning")
+        if (hasMore) {
+            toggle.performScrollTo().performClick()
+            settle()
+            layouts.clear()
+            excerpt.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get -> assertTrue(get(layouts)) }
+            assertFalse(layouts.single().hasVisualOverflow)
+        }
         compose.onNodeWithTag("book_meaning_close").performClick()
         settle()
         assertEquals(target.blockId, store.last(parish)?.blockId)
@@ -185,6 +203,13 @@ class BookClueNavigationTest {
         settle()
         compose.onNodeWithTag("book_order_item_${oldChapter.id}").assertIsDisplayed().assertIsSelected()
         captureReadingScreen("13-reader-order")
+        compose.onNodeWithTag("book_order_close").assertContentDescriptionEquals("Закрыть порядок службы")
+            .assertHeightIsAtLeast(48.dp).performClick()
+        settle()
+        compose.onNodeWithTag("book_order_list").assertDoesNotExist()
+        assertEquals(original.id, store.last(parish)?.blockId)
+        compose.onNodeWithTag("book_order").performClick()
+        settle()
         val chapter = book.chapters.single { it.title == "Херувимская песнь" }
         // The target precedes the visible chapter. Use its public lazy-list key instead
         // of traversing a changing offscreen semantics tree after the screenshot.
@@ -273,6 +298,13 @@ class BookClueNavigationTest {
             compose.onAllNodesWithTag("book_shortcuts_title").fetchSemanticsNodes().isNotEmpty()
         }
         val tag = "book_shortcut_COMMUNION"
+        compose.onNodeWithTag("book_search_sheet").performScrollToNode(hasTestTag("book_search_return"))
+        compose.onNodeWithTag("book_search_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        settle()
+        compose.onNodeWithTag("book_search_query").assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithTag("book_search_close").assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        closeSoftKeyboard()
+        settle()
         compose.onNodeWithTag("book_search_sheet").performScrollToNode(hasTestTag(tag))
         compose.onNodeWithTag(tag).assertIsDisplayed()
         assertEquals(original.id, store.last(parish)?.blockId)

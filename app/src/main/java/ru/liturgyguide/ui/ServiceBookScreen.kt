@@ -28,6 +28,9 @@ import ru.liturgyguide.model.ServiceBookKey
 import ru.liturgyguide.model.WorshipKind
 import ru.liturgyguide.service.ReadingClue
 import ru.liturgyguide.service.book.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private enum class AcceptedEditionAction { CHECK, DOWNLOAD, OPEN_NEW }
 private class BookOfflineWork { var run: Any? = null }
@@ -49,13 +52,20 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
         // A malformed published scope is not authorization to mount a standalone book.
         Scaffold(containerColor = MaterialTheme.colorScheme.surface,
             topBar = { Column(Modifier.statusBarsPadding()) { PageHeader("Текст службы", onBack) } }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(24.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Text("Не удалось восстановить службу", style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.testTag("book_published_scope_unreadable"))
-                Text("Сохраненное описание службы повреждено. Вернитесь к расписанию и откройте ее заново. Текст и прежнее место остаются на телефоне",
-                    style = MaterialTheme.typography.bodyLarge)
-                Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("К расписанию") }
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(GuideMetrics.pageInset),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("Не удалось восстановить службу", style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.testTag("book_published_scope_unreadable").semantics {
+                            heading()
+                            liveRegion = LiveRegionMode.Polite
+                        })
+                    Text("Откройте службу заново из расписания храма. Текст и место чтения остались на телефоне.",
+                        style = MaterialTheme.typography.bodyLarge)
+                    Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = GuideMetrics.target).testTag("book_load_home")) {
+                        Text("На главный экран")
+                    }
+                }
             }
         }
         return
@@ -669,24 +679,48 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                 is BookLoadResult.Failed -> state.message
                 else -> null
             })
-    } else Scaffold(containerColor = MaterialTheme.colorScheme.surface,
+    } else Scaffold(containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column(Modifier.statusBarsPadding()) { PageHeader(requested.worship.title, onBack) } }) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 512.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(GuideMetrics.pageInset),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (result == null) {
-                    Text(progress.label, style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.testTag("book_loading").semantics { liveRegion = LiveRegionMode.Polite })
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else if (acceptedRecovery != null) {
-                    Text(if (acceptedRecovery == BookReadingLookup.Unreadable) "Сохраненное место недоступно"
-                        else "Сохраненная редакция недоступна", style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.testTag("book_accepted_edition_missing").semantics { heading() })
-                    Text((result as? BookLoadResult.Failed)?.message.orEmpty(), style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.testTag("book_load_error"))
-                    GuideMomentAction(requested.worship, readingClue)
+                val failure = result as? BookLoadResult.Failed
+                val date = remember(requested.date) {
+                    runCatching { LocalDate.parse(requested.date)
+                        .format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))) }.getOrNull()
+                }
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.fillMaxWidth().padding(GuideMetrics.pageInset), verticalArrangement = Arrangement.spacedBy(GuideMetrics.rowGap)) {
+                        if (date != null) Text("Текст на $date", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("book_load_date"))
+                        if (result == null) {
+                            Text(progress.label, style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier.testTag("book_loading").semantics { liveRegion = LiveRegionMode.Polite })
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else {
+                            val title = when (acceptedRecovery) {
+                                BookReadingLookup.Unreadable -> "Сохраненное место недоступно"
+                                null -> "Текст пока не загружен"
+                                else -> "Сохраненная редакция недоступна"
+                            }
+                            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier
+                                .testTag(if (acceptedRecovery != null) "book_accepted_edition_missing" else "book_load_title")
+                                .semantics { heading() })
+                            Text(failure?.message?.takeIf(String::isNotBlank) ?: "Не удалось открыть текст. Попробуйте ещё раз.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.testTag("book_load_error").semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                    }
+                }
+                if (result != null) {
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
+                        GuideMomentAction(requested.worship, readingClue,
+                            label = if (readingClue == null) "Как проходит служба · без сети" else "Что это значит · без сети")
+                    }
                     if (journey?.isHoursLiturgyTexts == true) BookJourneyParts(journey, requested,
                         { selectPart(it, savedCurrentPart = false) }, "book_failed_parts", refreshing)
+                }
+                if (result != null && acceptedRecovery != null) {
                     if (acceptedCandidate != null && ownedRoute?.pendingDedication == null) {
                         Text("Загружена другая редакция. Ее можно открыть с начала. Прежнее сохраненное место пока не изменено",
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_new_edition_notice"))
@@ -714,16 +748,13 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                     }
                     acceptedRecoveryWarning?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.testTag("book_accepted_recovery_warning"))
+                            modifier = Modifier.testTag("book_accepted_recovery_warning").semantics { liveRegion = LiveRegionMode.Polite })
                     }
-                } else {
-                    Text("Текст пока не загружен", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                    Text((result as? BookLoadResult.Failed)?.message.orEmpty(), style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.testTag("book_load_error"))
-                    GuideMomentAction(requested.worship, readingClue)
-                    if (journey?.isHoursLiturgyTexts == true) BookJourneyParts(journey, requested,
-                        { selectPart(it, savedCurrentPart = false) }, "book_failed_parts", refreshing)
-                    Button(onClick = { result = null; retry++ }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Попробовать еще раз") }
+                } else if (result != null) {
+                    Button(onClick = { result = null; retry++ },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("book_load_retry")) {
+                        Text("Попробовать еще раз")
+                    }
                     recovery?.let { saved ->
                         Text("На телефоне есть текст этой службы с прежним вариантом храма", style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.testTag("book_previous_variant_notice"))
@@ -759,7 +790,9 @@ fun ServiceBookScreen(initialKey: ServiceBookKey, parishId: String?, books: Serv
                         Text(if (previous.activeKey.worship == WorshipKind.VESPERS) "Вернуться к вечерне" else "Вернуться к утрене")
                     }
                 }
-                TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("Вернуться к службам") }
+                TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = GuideMetrics.target).testTag("book_load_home")) {
+                    Text("На главный экран")
+                }
             }
         }
     }

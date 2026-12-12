@@ -164,6 +164,12 @@ class BookReaderPlaybackTest {
     @Test fun shortWindowKeepsMinimumTempoAndTheReadingVisible() {
         launch(height = 360.dp, fontScale = 2f, rate = 34, mode = BookReadingMode.RUSSIAN,
             clue = ReadingClue.CHERUBIC)
+        // The narrowest header cannot fit the title. Give a visible chapter number
+        // that is also in the order list, plus the full name for spoken navigation.
+        compose.onNodeWithTag("book_order").assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            .assertContentDescriptionEquals("Порядок службы. Раздел 3. Общая молитва")
+        assertWholeChapterLabel("3")
         compose.onNodeWithTag("book_clue_open").assertIsDisplayed()
             .assertTextContains("К Херувимской песне · оригинал")
         assertEquals("long-prayer", saved().blockId)
@@ -313,6 +319,7 @@ class BookReaderPlaybackTest {
         assertPaused()
         // The modal has its own window. Let its first layout and slide finish after playback stops.
         compose.mainClock.autoAdvance = true
+        assertWholeChapterLabel("Начало")
         compose.onNodeWithTag("book_order").performClick()
         settle()
         compose.onNodeWithTag("book_order_list").assertIsDisplayed()
@@ -324,6 +331,20 @@ class BookReaderPlaybackTest {
         assertEquals(prior.blockId, saved().blockId)
         assertEquals(prior.mode, saved().mode)
         assertEquals(prior.fraction, saved().fraction, .001f)
+    }
+
+    private fun assertWholeChapterLabel(expected: String) {
+        compose.onNodeWithTag("book_chapter", useUnmergedTree = true)
+            .assertIsDisplayed().assertTextEquals(expected)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                assertTrue(get(layouts))
+                val layout = layouts.single()
+                assertEquals(1, layout.lineCount)
+                assertFalse("Chapter label must fit the measured width", layout.hasVisualOverflow)
+                assertFalse("The short window must not leave only an ellipsis", layout.isLineEllipsized(0))
+                assertEquals(expected.length, layout.getLineEnd(0, visibleEnd = true))
+            }
     }
 
     private fun assertTempo(rate: Int) {

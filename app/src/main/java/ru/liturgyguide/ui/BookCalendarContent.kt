@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
@@ -34,31 +36,53 @@ internal fun BookCalendarContent(book: ServiceBook, onOpenUrl: (String) -> Unit,
     onChoosePart: (ServiceBookKey) -> Unit = {}, onReopenActive: () -> Unit = {},
     onRefresh: () -> Unit = {}, refreshing: Boolean = false, onAcceptUpdate: (() -> Unit)? = null,
     dedicationControls: BookDedicationControls? = null, onChooseDedication: () -> Unit = {},
-    onReturnDedication: () -> Unit = {}, dedicationReturning: Boolean = false, dedicationActionError: String? = null) {
+    onReturnDedication: () -> Unit = {}, dedicationReturning: Boolean = false, dedicationActionError: String? = null,
+    onDismiss: (() -> Unit)? = null) {
     val day = book.calendarDay
     val journey = journeyContext?.validatedFor(book.key, journeyContext.parishId)
     var showCommemorations by rememberSaveable(book.contentHash) { mutableStateOf(false) }
     var expandedIndex by rememberSaveable(book.contentHash) { mutableStateOf<Int?>(null) }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 600.dp).testTag("book_calendar"),
-        contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("О дне и службе", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                Text(LocalDate.parse(book.key.date).format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))),
-                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("book_calendar_date"))
+            Column(verticalArrangement = Arrangement.spacedBy(GuideMetrics.rowGap)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = GuideMetrics.target), verticalAlignment = Alignment.CenterVertically) {
+                    Text("О дне и службе", style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f).semantics { heading() })
+                    if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(GuideMetrics.target).testTag("book_calendar_close")) {
+                        Icon(Icons.Default.Close, "Закрыть")
+                    }
+                }
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.fillMaxWidth().padding(GuideMetrics.pageInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(LocalDate.parse(book.key.date).format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))),
+                            style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("book_calendar_date"))
+                        Text(book.title, style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.testTag("book_calendar_service_title").semantics { heading() })
+                        book.selectedEventTitle?.takeIf(String::isNotBlank)?.let {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .2f))
+                            Text("Праздники и святые в тексте", style = MaterialTheme.typography.labelMedium)
+                            Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("book_calendar_selected_event"))
+                        }
+                    }
+                }
+                if (journey == null && book.key.worship in setOf(WorshipKind.VESPERS, WorshipKind.VIGIL)) {
+                    Text("Вечерняя служба относится к следующему церковному дню",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("book_evening_date_note"))
+                }
             }
-        }
-        if (offlineControls != null) item {
-            BookOfflineSection(book.key, offlineControls, onChoosePart, onReopenActive,
-                onRefresh, refreshing, onAcceptUpdate)
-        }
-        if (dedicationControls != null) item {
-            BookDedicationSourceSection(dedicationControls, onChooseDedication, onReturnDedication,
-                dedicationReturning, dedicationActionError, onOpenUrl)
+            // Keep the offline state mounted even when the heading wraps on a narrow device.
+            if (offlineControls != null) {
+                Spacer(Modifier.height(16.dp))
+                BookOfflineSection(book.key, offlineControls, onChoosePart, onReopenActive,
+                    onRefresh, refreshing, onAcceptUpdate)
+            }
         }
         if (journey != null) item {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(GuideMetrics.pageInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("В расписании храма", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(journey.title, style = MaterialTheme.typography.titleMedium.copy(localeList = LocaleList("ru"),
@@ -67,39 +91,26 @@ internal fun BookCalendarContent(book: ServiceBook, onOpenUrl: (String) -> Unit,
                     BookJourneyDescription(journey, book.key)
                 }
             }
-        } else if (book.key.worship in setOf(WorshipKind.VESPERS, WorshipKind.VIGIL)) item {
-            Text("Вечерняя служба относится к следующему церковному дню",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("book_evening_date_note"))
         }
         item {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Порядок службы", style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(book.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("book_calendar_service_title"))
-                    Text(if (book.key.worship == WorshipKind.LITURGY)
-                        "Название литургии обозначает ее чин - порядок молитв. Праздник или память святых этого дня указываются отдельно"
-                    else "Название указывает вид службы. Праздник и памяти святых относятся к дате, для которой подготовлен этот текст",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_calendar_service_explanation"))
-                    book.selectedEventTitle?.takeIf(String::isNotBlank)?.let {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text("Праздник и памяти в этом последовании", style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("book_calendar_selected_event"))
-                    }
-                }
-            }
+            Text(if (book.key.worship == WorshipKind.LITURGY)
+                "Название литургии указывает на чин — порядок молитв. Праздник и имена святых зависят от даты."
+            else "Название указывает вид службы. Праздник и имена святых зависят от церковного дня.",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_calendar_service_explanation"))
+        }
+        if (dedicationControls != null) item {
+            BookDedicationSourceSection(dedicationControls, onChooseDedication, onReturnDedication,
+                dedicationReturning, dedicationActionError, onOpenUrl)
         }
         if (day != null) item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(GuideMetrics.rowGap)) {
                 Text("Церковный календарь", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 if (day.weekTitle.isNotBlank()) Text(day.weekTitle, style = MaterialTheme.typography.bodyLarge)
                 day.voice?.let {
                     Text("Глас $it - одна из восьми групп церковных напевов", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("Памяти дня по календарю Азбуки веры. Выбор песнопений в конкретном храме может отличаться",
+                Text("Здесь указано, кого вспоминают в этот день по календарю «Азбуки веры». В храме могут выбрать другие песнопения.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (day.commemorations.isNotEmpty()) OutlinedButton(onClick = {
                     showCommemorations = !showCommemorations
@@ -120,13 +131,13 @@ internal fun BookCalendarContent(book: ServiceBook, onOpenUrl: (String) -> Unit,
                 modifier = Modifier.fillMaxWidth().testTag("book_calendar_commemoration_$index")) {
                 Column {
                     if (description == null) Text(commemoration.title, style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(16.dp))
+                        modifier = Modifier.padding(GuideMetrics.pageInset))
                     else TextButton(onClick = { expandedIndex = if (expanded) null else index },
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(GuideMetrics.pageInset),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("book_calendar_expand_$index")
                             .semantics { stateDescription = if (expanded) "Развернуто" else "Свернуто" }) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            horizontalArrangement = Arrangement.spacedBy(GuideMetrics.rowGap)) {
                             Text(commemoration.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface)
                             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
@@ -139,8 +150,11 @@ internal fun BookCalendarContent(book: ServiceBook, onOpenUrl: (String) -> Unit,
         }
         item {
             TextButton(onClick = { onOpenUrl(day?.sourceUrl ?: book.sourceUrl) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("book_calendar_source")) {
-                Text(if (day != null) "Открыть источник в Азбуке веры" else "Открыть последование в Азбуке веры")
+                modifier = Modifier.fillMaxWidth().heightIn(min = GuideMetrics.target).testTag("book_calendar_source")) {
+                Text(if (day != null) "Открыть источник в Азбуке веры" else "Открыть последование в Азбуке веры",
+                    Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(20.dp))
             }
         }
     }

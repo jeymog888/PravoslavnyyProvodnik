@@ -22,6 +22,7 @@ import ru.liturgyguide.model.WorshipKind
 import ru.liturgyguide.service.ReadingClue
 import ru.liturgyguide.service.schedule.*
 import java.time.Instant
+import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class VisitFlowTest {
@@ -54,6 +55,57 @@ class VisitFlowTest {
         compose.onNodeWithTag("visit_open_text").assertDoesNotExist()
     }
 
+    @Test fun guestCatalogueExplainsItsDateAndClosesWithoutStartingAService() {
+        start()
+        tapHome("today_choose_without_church")
+        compose.onNodeWithTag("service_chooser_hint").assertIsDisplayed()
+            .assertTextContains("Время начала уточните в храме.", substring = true)
+        compose.onNodeWithTag("service_chooser_date").assertIsDisplayed()
+        compose.onNodeWithTag("service_book_choose_liturgy")
+            .assertTextContains("От общей молитвы до Причащения").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("service_chooser_close").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            .assertContentDescriptionEquals("Закрыть список текстов")
+        captureReadingScreen("70-catalog")
+        tap("service_chooser_close")
+        compose.onNodeWithTag("service_book_chooser").assertDoesNotExist()
+        compose.onNodeWithTag("guest_moments").assertTextContains("Схема храма и разбор служб")
+        assertNull(opened)
+    }
+
+    @Test fun enlargedNightCatalogueKeepsAllHoursEveningMatinsAndTheOriginalDate() {
+        val date = LocalDate.of(2026, 12, 31)
+        val opened = mutableListOf<Pair<LocalDate, WorshipKind>>()
+        var dismissals = 0
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                GuideTheme(true) {
+                    ServiceBookChooser(date, { dismissals++ }, { fail("Unexpected evening reading") }) { day, kind ->
+                        opened += day to kind
+                    }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("service_chooser_date").assertTextEquals("Тексты на 31 декабря 2026")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(2f, layouts.single().layoutInput.density.fontScale, .01f)
+        assertFalse(layouts.single().hasVisualOverflow)
+        val list = compose.onNodeWithTag("service_book_chooser")
+        listOf("liturgy", "vigil", "vespers", "matins", "evening_matins", "hour1", "hour3", "hour6", "hour9").forEach {
+            val tag = "service_book_choose_$it"
+            list.performScrollToNode(hasTestTag(tag))
+            val row = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            if (it == "hour3") row.assertTextContains(ReadingClue.THIRD_PSALM.label)
+            if (it == "hour6") row.assertTextContains(ReadingClue.SIXTH_PSALM.label)
+        }
+        compose.onNodeWithTag("service_book_choose_hour9").performClick()
+        compose.runOnIdle {
+            assertEquals(1, dismissals)
+            assertEquals(listOf(date to WorshipKind.HOUR9), opened)
+        }
+    }
+
     @Test fun previewIsUndatedWithoutAPublicationAndAnExplanationIsReversible() {
         start()
         compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag("visit_preview"))
@@ -71,6 +123,11 @@ class VisitFlowTest {
         compose.onNodeWithTag("moment_heading").assertTextEquals("Общая молитва")
         tap("visit_question")
         compose.onNodeWithTag("visit_answer").performScrollTo().assertIsDisplayed()
+        tap("moment_outline")
+        compose.onNodeWithTag("moment_row_0").assertIsSelected()
+            .assertTextContains("Господи, помилуй", substring = true)
+        tap("moment_back")
+        compose.onNodeWithTag("visit_answer").performScrollTo().assertIsDisplayed()
         tap("moment_next")
         compose.onNodeWithTag("visit_answer").assertDoesNotExist()
         tap("moment_close")
@@ -82,6 +139,8 @@ class VisitFlowTest {
         compose.onNodeWithTag("moment_heading").assertTextEquals("Свете тихий")
         compose.onNodeWithTag("visit_answer").assertDoesNotExist()
         tap("moment_outline")
+        compose.onNodeWithTag("moment_row_2").assertIsSelected()
+            .assertTextContains("Свете тихий святыя славы", substring = true)
         captureReadingScreen("29-map")
         tap("moment_group_2")
         compose.onNodeWithTag("moment_heading").assertTextEquals("Песнь Симеона")
@@ -330,6 +389,8 @@ class VisitFlowTest {
                 .assertHeightIsAtLeast(48.dp).assertIsDisplayed()
         }
         compose.onNodeWithTag("temple_point_1").assertIsSelected()
+        compose.onNodeWithTag("temple_place_number").assertTextEquals("1")
+        val marker = compose.onNodeWithTag("temple_point_1").getBoundsInRoot()
         captureReadingScreen("37-temple")
         tap("temple_point_2")
         compose.onNodeWithTag("temple_place").assertTextEquals("Амвон")
@@ -338,6 +399,9 @@ class VisitFlowTest {
         compose.onNodeWithTag("temple_point_2").assertIsSelected()
         tap("temple_point_3")
         compose.onNodeWithTag("temple_place").assertTextEquals("Хор")
+        compose.onNodeWithTag("temple_place_number").assertTextEquals("3")
+        compose.waitForIdle()
+        assertEquals(marker, compose.onNodeWithTag("temple_point_1").getBoundsInRoot())
         captureReadingScreen("38-choir")
         tap("temple_objects")
         compose.onNodeWithTag("temple_object_CHALICE").assertIsSelected()

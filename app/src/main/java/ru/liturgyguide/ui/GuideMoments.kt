@@ -1,6 +1,8 @@
 package ru.liturgyguide.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,7 +40,7 @@ internal fun guideServiceHint(kind: WorshipKind): String = when (kind) {
     WorshipKind.VIGIL -> "Вечерня и утреня вместе перед праздником"
     WorshipKind.VESPERS -> "Благодарность за прошедший день"
     WorshipKind.MATINS -> "Псалмы и песнопения дня. Бывает и вечером"
-    else -> ServiceMoments.forService(kind).first().cue
+    else -> ServiceMoments.hourOpening(kind)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,6 +64,8 @@ internal fun GuideMomentPages(initial: WorshipKind?, clue: ReadingClue? = null,
     val moments = remember(kind) { kind?.let(ServiceMoments::forService).orEmpty() }
     val current = index.coerceIn(0, moments.lastIndex.coerceAtLeast(0))
     val part = moments.getOrNull(current)
+    // Looking at the outline and coming back to this same step must not close the answer.
+    var revealed by rememberSaveable(kind, current) { mutableStateOf(false) }
     val chooseAgain = kind != null && initial == null
     fun back() {
         when {
@@ -76,7 +80,7 @@ internal fun GuideMomentPages(initial: WorshipKind?, clue: ReadingClue? = null,
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("moment_sheet")
             .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            val title = if (temple) "Где что в храме" else kind?.title ?: "Как проходит служба"
+            val title = if (temple) "Где что в храме" else kind?.title ?: "Путеводитель"
             val separateTitle = LocalDensity.current.fontScale >= 1.35f
             @Composable fun label(modifier: Modifier) {
                 Text(title, modifier.semantics { heading() },
@@ -85,54 +89,79 @@ internal fun GuideMomentPages(initial: WorshipKind?, clue: ReadingClue? = null,
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (outline || chooseAgain || temple) IconButton(onClick = ::back, modifier = Modifier.testTag("moment_back")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, if (outline) "К объяснению" else "Выбрать службу")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, if (outline) "К объяснению" else "К путеводителю")
                 }
-                if (separateTitle) Spacer(Modifier.weight(1f)) else label(Modifier.weight(1f))
+                if (!separateTitle) label(Modifier.weight(1f))
+                else if (kind == null || outline) Spacer(Modifier.weight(1f))
                 if (kind != null && !outline) TextButton(onClick = { outline = true },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("moment_outline")
+                    modifier = (if (separateTitle) Modifier.weight(1f) else Modifier)
+                        .heightIn(min = 48.dp).testTag("moment_outline")
                         .semantics { onClick(label = "Показать все части", action = null) }) {
-                    Text("${current + 1} из ${moments.size}")
+                    val counter = "${current + 1} из ${moments.size}"
+                    Text(if (separateTitle || chooseAgain) counter else "Шаг $counter", Modifier.weight(1f, fill = false))
                     Icon(Icons.Default.ExpandMore, null, Modifier.size(20.dp))
                 }
-                if (!outline || visit == null) IconButton(onClick = onDismiss, modifier = Modifier.testTag("moment_close")) {
-                    Icon(Icons.Default.Close, "Закрыть объяснение")
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("moment_close")) {
+                    Icon(Icons.Default.Close, if (visit != null) "К началу знакомства" else "Закрыть объяснение")
                 }
             }
             if (separateTitle) label(Modifier.fillMaxWidth())
             if (temple) {
                 TempleOrientation()
             } else if (kind == null || part == null) {
-                @Composable fun service(option: WorshipKind) {
-                    ArrivalAction(option.title, Icons.Default.AutoStories, { index = 0; selected = option },
-                        Modifier.testTag("moment_pick_${option.name}"), subtitle = guideServiceHint(option))
+                @Composable fun choices(options: List<WorshipKind>) {
+                    Column {
+                        options.forEachIndexed { i, option ->
+                            ServiceChoiceRow(option, guideServiceHint(option), "moment_pick_${option.name}",
+                                first = i == 0, last = i == options.lastIndex) {
+                                index = 0
+                                selected = option
+                            }
+                        }
+                    }
                 }
                 ArrivalAction("Где что в храме", Icons.Default.Church, { temple = true },
-                    Modifier.testTag("moment_temple"), subtitle = "Схема с подсказками")
-                listOf(WorshipKind.LITURGY, WorshipKind.VIGIL, WorshipKind.VESPERS, WorshipKind.MATINS).forEach { service(it) }
+                    Modifier.testTag("moment_temple"), subtitle = "Места и предметы на рисунках")
+                Text("Как проходит служба", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                choices(guideServices)
                 TextButton(onClick = { hours = !hours }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .testTag("moment_hours").semantics { stateDescription = if (hours) "Развёрнуто" else "Свёрнуто" }) {
                     Text("Короткие службы · Часы")
                     Icon(if (hours) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
                 }
-                if (hours) listOf(WorshipKind.HOUR1, WorshipKind.HOUR3, WorshipKind.HOUR6, WorshipKind.HOUR9)
-                    .forEach { service(it) }
+                if (hours) choices(guideHours)
+                Text("Путеводитель доступен без интернета.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (outline) {
                 GuideMap(kind, current) { index = it; outline = false }
-                moments.forEachIndexed { i, stage ->
-                    Surface(onClick = { index = i; outline = false }, shape = MaterialTheme.shapes.small,
-                        color = if (i == current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("moment_row_$i")
-                            .semantics { this.selected = i == current }) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text((i + 1).toString(), Modifier.widthIn(min = 22.dp),
-                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(stage.name, style = MaterialTheme.typography.titleSmall)
-                                if (visit == null) Text(stage.cue, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(shape = MaterialTheme.shapes.medium) {
+                    Column {
+                        moments.forEachIndexed { i, stage ->
+                            val active = i == current
+                            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant)
+                            Surface(onClick = { index = i; outline = false },
+                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("moment_row_$i")
+                                    .semantics {
+                                        role = Role.Button
+                                        this.selected = active
+                                        onClick(label = "Открыть шаг ${i + 1}", action = null)
+                                    }) {
+                                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.sizeIn(minWidth = 28.dp, minHeight = 28.dp)
+                                        .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, CircleShape)
+                                        .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                                        Text((i + 1).toString(), style = MaterialTheme.typography.labelLarge,
+                                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(stage.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(stage.cue, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
-                            if (i == current) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -162,7 +191,6 @@ internal fun GuideMomentPages(initial: WorshipKind?, clue: ReadingClue? = null,
                     ServiceText(part.meaning, Modifier.testTag("moment_explanation"))
                 }
                 if (visit != null && current == ServiceMoments.start(kind, visit.cue)) {
-                    var revealed by rememberSaveable { mutableStateOf(false) }
                     TextButton(onClick = { revealed = !revealed }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .testTag("visit_question").semantics { stateDescription = if (revealed) "Ответ открыт" else "Показать ответ" },
                         contentPadding = PaddingValues(vertical = 8.dp)) {

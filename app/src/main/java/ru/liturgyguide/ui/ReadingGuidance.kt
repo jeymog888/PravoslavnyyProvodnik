@@ -6,8 +6,10 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
@@ -74,12 +76,57 @@ internal fun readingLabel(kind: WorshipKind): String = when (kind) {
     WorshipKind.HOUR9 -> "Открыть девятый час"
 }
 
+/** Only the visible recommendation survives a late publication. No parish records,
+ * history, or callback are retained, and this value is never used for recognition. */
+internal data class ReadingPrompt(
+    val kind: WorshipKind, val evening: Boolean, val reason: String, val timeNote: String?, val morning: Boolean
+)
+
+private fun ReadingGuidance.prompt(date: LocalDate): ReadingPrompt? {
+    val first = options.firstOrNull()?.takeIf { it.hasBasis } ?: return null
+    if (disputed || regular.isNotEmpty() || choice != null) return null
+    val morning = first.kind == WorshipKind.LITURGY && (localTime?.hour ?: -1) in 4..11 &&
+        options.any { it.kind == WorshipKind.HOUR3 && it.hasBasis }
+    return ReadingPrompt(first.kind, isEveningMatins(first, date), first.reason, first.timeNote, morning)
+}
+
+@Composable
+internal fun rememberReachedPrompt(
+    parishIdentity: String?, date: LocalDate, guidance: ReadingGuidance?, published: Boolean,
+    readingFirst: Boolean, personal: Boolean
+): ReadingPrompt? {
+    val owner = "$parishIdentity|$date"
+    // Inputs to rememberSaveable are not compared on process restoration.
+    val saver = remember(owner) {
+        listSaver<ReadingPrompt?, String>(
+            save = { prompt -> prompt?.let {
+                listOf(owner, it.kind.name, it.evening.toString(), it.reason, it.timeNote.orEmpty(), it.morning.toString())
+            }.orEmpty() },
+            restore = { values ->
+                if (values.size != 6 || values.first() != owner) null
+                else runCatching {
+                    ReadingPrompt(WorshipKind.valueOf(values[1]), values[2].toBooleanStrict(), values[3],
+                        values[4].ifEmpty { null }, values[5].toBooleanStrict())
+                }.getOrNull()
+            }
+        )
+    }
+    var previous by rememberSaveable(owner, stateSaver = saver) { mutableStateOf<ReadingPrompt?>(null) }
+    val eligible = parishIdentity != null && !personal && guidance != null && !guidance.disputed && readingFirst
+    if (!eligible || !published) {
+        val visible = if (eligible) guidance?.prompt(date) else null
+        SideEffect { previous = visible }
+        return null
+    }
+    return previous
+}
+
 @Composable
 internal fun ReadingHint(
     guidance: ReadingGuidance, date: LocalDate, prefix: String, onCorrect: (() -> Unit)?,
-    onRead: (WorshipKind, Boolean) -> Unit, onSource: ((String) -> Unit)?
+    onRead: (WorshipKind, Boolean) -> Unit, onSource: ((String) -> Unit)?, previous: ReadingPrompt? = null
 ) {
-    val first = guidance.options.firstOrNull()
+    val first = previous ?: guidance.prompt(date)
     if (guidance.regular.isNotEmpty()) {
         Text("Как обычно служат в храме", style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() }.testTag("${prefix}_regular"))
@@ -141,21 +188,29 @@ internal fun ReadingHint(
                 TextButton(onClick = { show(guidance.regular.first().sourceUrl) }) { Text("Перейти к источнику") }
             }
         }
-    } else if (first?.hasBasis == true && !guidance.disputed) {
-        Text("Возможная служба", style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary)
+    } else if (first != null && !guidance.disputed) {
+        // A likely reading has no dated evidence. Keep that qualifier visually distinct
+        // from the published time even when the explanation moves below the controls.
+        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small,
+            modifier = Modifier.testTag("${prefix}_suggestion_status")) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.4f)
+                    Icon(Icons.Default.HelpOutline, null, Modifier.size(18.dp))
+                Text(if (previous == null) "Возможная служба" else "Ранее предлагали",
+                    style = MaterialTheme.typography.labelLarge)
+            }
+        }
         Text(first.kind.title, style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.testTag("${prefix}_reading_suggestion").semantics { heading() })
         val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.4f
         if (!largeText) Text(first.reason, style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = { onRead(first.kind, isEveningMatins(first, date)) }, shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        OutlinedButton(onClick = { onRead(first.kind, first.evening) }, shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .testTag(if (prefix == "today") "start_guide" else "church_read_liturgy")) {
             Text("Открыть текст")
         }
-        val morning = first.kind == WorshipKind.LITURGY && (guidance.localTime?.hour ?: -1) in 4..11 &&
-            guidance.options.any { it.kind == WorshipKind.HOUR3 && it.hasBasis }
-        if (onCorrect != null) CorrectionButton(prefix, onCorrect, if (morning) "Проверить по тому, что слышу" else "Уточнить службу")
+        if (onCorrect != null) CorrectionButton(prefix, onCorrect, if (first.morning) "Проверить по тому, что слышу" else "Уточнить службу")
         GuideMomentAction(first.kind, null)
         if (largeText) Text(first.reason, style = MaterialTheme.typography.bodyMedium)
         first.timeNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

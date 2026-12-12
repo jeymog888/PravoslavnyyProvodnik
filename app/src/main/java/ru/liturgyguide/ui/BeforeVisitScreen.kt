@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -116,7 +117,7 @@ internal fun VisitCard(plan: VisitPlan?, onOpen: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("Перед службой", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                    Text(plan?.let { it.kind.title + " · " + it.caption() } ?: "Что я услышу в храме?",
+                    Text(plan?.let { it.kind.title + " · " + it.caption() } ?: "Как проходит литургия?",
                         style = MaterialTheme.typography.titleLarge)
                 }
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
@@ -188,7 +189,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Surface(onClick = { page = VisitPage.CHOOSE },
+                                Surface(onClick = { page = VisitPage.CHOOSE }, shape = MaterialTheme.shapes.small,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     modifier = Modifier.testTag("visit_switch").heightIn(min = 48.dp)
                                         .semantics { role = Role.Button; onClick(label = "Выбрать другую службу", action = null) }) {
@@ -196,7 +197,7 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                                         Text(kind.title, Modifier.weight(1f, fill = false).testTag("visit_title"),
                                             style = MaterialTheme.typography.headlineLarge)
                                         Icon(Icons.Default.ExpandMore, null, tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(start = 6.dp))
+                                            modifier = Modifier.padding(start = 8.dp))
                                     }
                                 }
                             }
@@ -224,21 +225,13 @@ internal fun VisitSheet(initial: WorshipKind, plan: VisitPlan?, churchName: Stri
                         }
                     }
                     VisitPage.CHOOSE -> {
-                        val choices = (listOf(initial) + listOf(WorshipKind.LITURGY, WorshipKind.VESPERS,
-                            WorshipKind.MATINS, WorshipKind.VIGIL)).distinct()
-                        for (option in choices) {
-                            Surface(selected = option == kind, onClick = { kind = option; home() },
-                                color = if (option == kind) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()
-                                    .testTag("visit_pick_${option.name}")) {
-                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(option.title, style = MaterialTheme.typography.titleMedium)
-                                        Text(guideServiceHint(option), style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    if (option == kind) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        val choices = if (initial in guideServices) guideServices else listOf(initial) + guideServices
+                        Column(Modifier.fillMaxWidth().selectableGroup()) {
+                            choices.forEachIndexed { index, option ->
+                                ServiceChoiceRow(option, guideServiceHint(option), "visit_pick_${option.name}",
+                                    first = index == 0, last = index == choices.lastIndex, checked = option == kind) {
+                                    kind = option
+                                    home()
                                 }
                             }
                         }
@@ -294,11 +287,13 @@ internal fun TempleOrientation() {
         listOf(false, true).forEach { tab ->
             Surface(selected = objects == tab, onClick = { objects = tab },
                 color = if (objects == tab) colors.primary else colors.surfaceContainerHigh,
+                contentColor = if (objects == tab) colors.onPrimary else colors.onSurface,
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                     .testTag(if (tab) "temple_objects" else "temple_places").semantics { role = Role.Tab }) {
                 Box(Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
-                    Text(if (tab) "Предметы" else "Места", style = MaterialTheme.typography.titleSmall)
+                    Text(if (tab) "Предметы" else "Места", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (objects == tab) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }

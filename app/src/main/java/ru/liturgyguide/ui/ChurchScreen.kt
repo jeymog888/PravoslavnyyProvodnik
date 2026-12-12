@@ -20,6 +20,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
 import ru.liturgyguide.service.ChurchDirectory
 import ru.liturgyguide.service.ChurchSelectionResult
 import ru.liturgyguide.service.SavedChurchCodec
@@ -184,16 +187,20 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                     Text(if (option.id in favorites) "Избранные" else "Добавленные храмы", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                    Row(Modifier.fillMaxWidth().clickable { selectChurch(option.id) }
-                        .testTag("church_${option.id}").semantics { role = Role.RadioButton; selected = option.id == selectedId }
-                        .padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).heightIn(min = 56.dp).clickable { selectChurch(option.id) }
+                            .testTag("church_${option.id}").semantics { role = Role.RadioButton; selected = option.id == selectedId }
+                            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(option.shortName, style = MaterialTheme.typography.titleMedium)
                             Text(listOf(option.city, option.address).filter(String::isNotBlank).distinct().joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (option.id == selectedId) Text("Выбран", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
-                        IconButton(onClick = { onToggleFavorite(option.id) }, modifier = Modifier.testTag("favorite_${option.id}")) {
+                        IconButton(onClick = { onToggleFavorite(option.id) }, modifier = Modifier.size(48.dp)
+                            .testTag("favorite_${option.id}").semantics {
+                                stateDescription = if (option.id in favorites) "В избранном" else "Не в избранном"
+                            }) {
                             Icon(if (option.id in favorites) Icons.Default.Star else Icons.Default.StarBorder,
                                 if (option.id in favorites) "Убрать из избранного: ${option.shortName}" else "В избранное: ${option.shortName}",
                                 tint = if (option.id in favorites) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -371,7 +378,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = { Column(Modifier.statusBarsPadding()) {
         if (showBack) PageHeader("Храм", onBack)
     } }, bottomBar = bottomBar) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).guidePage()) {
         if (!reviewedSourceStrip) sourceSearchActive?.let { searching ->
             ScheduleSourceSearchStrip(searching, ownState?.candidateSearchUnavailable == true,
                 onReview = { if (currentSourceReviewOwner == sourceReviewOwner && currentChurchId == church?.id) {
@@ -462,7 +469,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                 if (retainedReadingControls == null) fullReadingForm = readingOwner + "\u0000" +
                                     (if (primaryReading) "1" else "0") + (if (showReadingChooser) "1" else "0")
                             }
-                            ArrivalCard(Modifier.testTag("church_reading_card"), accent = primaryReading && !hasPersonalReading) {
+                            ArrivalCard(Modifier.testTag("church_reading_card"), accent = primaryReading && !hasPersonalReading && !guided) {
                                 if (guidance != null && featured == null && onReadChoice != null && !hasPersonalReading) {
                                     if (date != currentDate && guidance.regular.isEmpty()) {
                                         ArrivalAction("Выбрать службу на ${date.format(readingDateFormat)}", Icons.Default.MenuBook,
@@ -474,7 +481,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("church_read_liturgy")) {
                                         Text(readingEntryLabel(date))
                                     } else OutlinedButton(onClick = { read(date) },
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("church_read_liturgy")) { Text("Текст литургии на этот день") }
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("church_read_liturgy")) { Text("Текст литургии на этот день") }
                                 }
                                 if (showReadingChooser && !(guided && !hasPersonalReading && featured == null && date != currentDate && guidance?.regular.isNullOrEmpty())) {
                                     if (read == null && primaryReading) Button(onClick = choose, shape = MaterialTheme.shapes.small,
@@ -523,11 +530,13 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                         }
                         ownState?.let { ScheduleSourceChangeNotice(it) }
                         if (featured != null) {
-                            Text(featured.time, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.testTag("church_service_time"))
-                            ArrivalServiceHeading(featured.title, "church_service")
-                            Text(schedule.relation.orEmpty(), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("church_service_relation"))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(featured.time, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("church_service_time"))
+                                ArrivalServiceHeading(featured.title, "church_service")
+                                Text(schedule.relation.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("church_service_relation"))
+                            }
                             if (cachedPublication?.yearInferred == true && (schedule.saved || cachedPublication.sourceUrl == church.sourceUrl)) {
                                 Text("Год не указан - проверьте дату в расписании", style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("schedule_inferred_year"))
@@ -584,7 +593,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                         } else {
                             Text(if (!guidance?.regular.isNullOrEmpty()) "Проверить изменения на эту дату" else scheduleEmptyTitle(ownState, schedule.publication != null || church.schedule.isNotEmpty(), church, schedule.knownPartial),
                                 style = if (schedule.next == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.testTag("church_schedule_empty"))
+                                modifier = Modifier.testTag("church_schedule_empty").semantics { heading() })
                             val source = scheduleSourceFor(church, ownState)
                             if (schedule.next == null && guidance?.regular.isNullOrEmpty()) {
                                 if (schedule.yearInferred) Text("Год не указан - проверьте дату в расписании",
@@ -593,7 +602,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                 val description = if (guided && !sourceSectionVisible && !schedule.knownPartial && ownState != null &&
                                     !ownState.loading && !ownState.sourceHasWithdrawals && !ownState.sourceNeedsVerification &&
                                     !ownState.publicationRejected && ownState.status == InternetScheduleStatus.UNSUPPORTED && source != null)
-                                    "Не удалось прочитать время на сайте. Можно свериться с приходом или открыть фото расписания."
+                                    "На сайте не удалось прочитать время. Уточните его у прихода или выберите фото расписания."
                                 else scheduleEmptyDescription(ownState, source != null, church, schedule.knownPartial)
                                 if (schedule.knownPartial) PartialScheduleNotice(schedule.sourceUrl, onOpenUrl, "church_empty", description)
                                 else Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -611,7 +620,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                         }
                         if (ownState?.loading == true) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text("Обновляем расписание", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("schedule_loading_summary"))
+                            Text("Обновляем расписание", style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("schedule_loading_summary").semantics { liveRegion = LiveRegionMode.Polite })
                         }
                         if (guidance?.regular.isNullOrEmpty())
                             ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("church_schedule_checked"), church, featured, now)

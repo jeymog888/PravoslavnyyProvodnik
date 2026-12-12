@@ -44,7 +44,7 @@ internal fun WelcomeToService(onRecognize: () -> Unit) {
                 end = if (wide) 112.dp else if (illustrated) 78.dp else 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Я уже в храме", style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading))
-                Text("Что сейчас происходит? Подскажем по тому, что вы видите и слышите.",
+                Text("Выберите, что видите или слышите. Знать название службы не нужно.",
                     style = MaterialTheme.typography.bodyMedium, color = ivory.copy(alpha = .94f))
                 Spacer(Modifier.height(1.dp))
                 Surface(color = warm, contentColor = Color(0xFF243C34), shape = MaterialTheme.shapes.small) {
@@ -133,14 +133,14 @@ internal fun HomeLink(title: String, description: String, icon: ImageVector, tag
     val large = LocalDensity.current.fontScale >= 1.3f
     Surface(onClick = onClick, color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(tag).semantics { role = Role.Button }) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (!large) Icon(icon, null, Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!large) Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!large) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

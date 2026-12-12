@@ -6,11 +6,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -98,11 +102,13 @@ internal fun ScheduleAgendaSheet(churchName: String, agenda: ScheduleAgenda, val
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         GuideSheetSystemBars()
         Column(Modifier.fillMaxWidth().testTag("schedule_agenda")) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Text("Расписание храма", style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() })
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Revocation must remain visible even if the source block has scrolled away.
+                Text(if (valid) "Расписание храма" else "Расписание изменилось",
+                    style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
+                        else MaterialTheme.typography.headlineSmall,
+                    color = if (valid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite })
                 Spacer(Modifier.width(12.dp))
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("schedule_agenda_close")) {
                     Icon(Icons.Default.Close, contentDescription = "Закрыть расписание")
@@ -111,13 +117,19 @@ internal fun ScheduleAgendaSheet(churchName: String, agenda: ScheduleAgenda, val
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("schedule_agenda_list"),
                 contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item(key = "source") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(churchName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (!valid) Text("Расписание изменилось. Закройте список и откройте его снова", style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.testTag("schedule_agenda_changed"))
-                        if (agenda.saved) Text("Сохраненное расписание - проверьте изменения", style = MaterialTheme.typography.bodyMedium)
-                        if (agenda.publication.yearInferred) Text("Год не указан - проверьте дату в расписании", style = MaterialTheme.typography.bodyMedium)
-                        if (agenda.publication.knownPartial) Text("Не все записи удалось прочитать", style = MaterialTheme.typography.bodyMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(churchName, style = MaterialTheme.typography.titleSmall)
+                        if (!valid || agenda.saved || agenda.publication.yearInferred || agenda.publication.knownPartial) {
+                            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (!valid) Text("Закройте список и откройте его снова.", style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.testTag("schedule_agenda_changed"))
+                                    if (agenda.saved) Text("Сохраненное расписание - проверьте изменения", style = MaterialTheme.typography.bodyMedium)
+                                    if (agenda.publication.yearInferred) Text("Год не указан - проверьте дату в расписании", style = MaterialTheme.typography.bodyMedium)
+                                    if (agenda.publication.knownPartial) Text("Не все записи удалось прочитать", style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
                         val fetched = runCatching { Instant.parse(agenda.publication.fetchedAt).atZone(ZoneId.of(agenda.publication.timezone))
                             .format(DateTimeFormatter.ofPattern("d MMMM uuuu, HH:mm", locale)) }.getOrNull()
                         fetched?.let { Text("Загружено: $it", style = MaterialTheme.typography.bodySmall,
@@ -140,11 +152,17 @@ internal fun ScheduleAgendaSheet(churchName: String, agenda: ScheduleAgenda, val
                             style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     }
                     items(day.entries, key = { agendaServiceTag(it) }) { service ->
-                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium,
+                        Surface(color = if (valid) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.testTag(agendaServiceTag(service)).clickable(enabled = valid, role = Role.Button) { onOpenService(service) }
-                                .heightIn(min = 48.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(service.time, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                                .heightIn(min = 48.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(service.time, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                                        color = if (valid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (valid) Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary)
+                                }
                                 val title = serviceKindTitle(service.title) ?: service.title
                                 Text(title, style = MaterialTheme.typography.titleMedium)
                                 if (title != service.title) Text(service.title, style = MaterialTheme.typography.bodyMedium,

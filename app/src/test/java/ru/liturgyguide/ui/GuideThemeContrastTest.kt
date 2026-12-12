@@ -67,4 +67,15 @@ class GuideThemeContrastTest {
             }
         }
     }
+
+    @Test fun selectedTabsAndNavigationMarkersStandOutFromTheirNeighbours() {
+        for ((theme, colors) in mapOf("light" to LightColors, "dark" to DarkColors)) {
+            for ((role, surface) in mapOf("inactive tab" to colors.surfaceContainerLow,
+                "navigation" to colors.surface, "page" to colors.background)) {
+                val ratio = contrast(colors.primary, surface)
+                assertTrue("$theme selected against $role: $ratio", ratio >= 3.0)
+            }
+            assertTrue("$theme underline", contrast(colors.onPrimary, colors.primary) >= 3.0)
+        }
+    }
 }

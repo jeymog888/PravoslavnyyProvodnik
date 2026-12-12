@@ -48,7 +48,7 @@ class TodayReadingPolishNativeTest(private val dark: Boolean, width: Int, height
         reveal("today_other_services").assertHeightIsAtLeast(48.dp)
         labelFits("today_other_services", "Выбрать другой текст")
         compose.onNodeWithTag("start_guide").assertDoesNotExist()
-        compose.onNodeWithText("Читать службу").assertDoesNotExist()
+        compose.onNodeWithText("Открыть текст").assertDoesNotExist()
         compose.onNodeWithTag("today_schedule_checked").assertTextEquals("Проверено сегодня в 09:00:00")
         capture("compact", report)
         compose.onNodeWithTag("today_other_services").performClick()
@@ -89,7 +89,10 @@ class TodayReadingPolishNativeTest(private val dark: Boolean, width: Int, height
         assertEquals(before.bottom.value, after.bottom.value, .5f)
         report.put("lateAnchorTopBefore", before.top.value).put("lateAnchorTopAfter", after.top.value)
         reveal("start_guide", searchBackwards = true).assertIsEnabled()
-        compose.onNodeWithText("Читать службу").assertExists()
+        compose.onNodeWithTag("start_guide").assertTextEquals("Открыть текст")
+        compose.onNode(hasText("Ранее предлагали") and hasAnyAncestor(hasTestTag("today_suggestion_status")),
+            useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("today_late_schedule").assertTextEquals("Ниже появилось расписание на 12 ноября.")
         restorer.emulateSavedInstanceStateRestore()
         reveal("start_guide", searchBackwards = true).assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf(LocalDate.of(2026, 11, 12) to WorshipKind.LITURGY), selected) }

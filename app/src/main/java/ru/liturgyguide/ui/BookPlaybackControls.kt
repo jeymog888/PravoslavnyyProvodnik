@@ -5,7 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,7 +42,7 @@ internal fun BookPauseReturn(onReturn: () -> Unit, onDismiss: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onReturn, modifier = Modifier.weight(1f).heightIn(min = 48.dp)
             .testTag("book_pause_return")) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(20.dp))
+            Icon(Icons.Default.Pause, null, Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text("К месту паузы")
         }

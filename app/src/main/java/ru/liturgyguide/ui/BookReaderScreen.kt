@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -62,8 +64,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -1055,6 +1057,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Use this reader's actual space, including split-screen and in-app constraints.
     val shortViewport = maxHeight < 420.dp
+    val tightHeader = shortViewport && maxWidth < 420.dp
     val compactPlayback = useCompactPlayback(maxHeight, density.fontScale)
     val compactIntro = density.fontScale >= 1.5f || shortViewport
     val toolbarMode = compactIntro
@@ -1076,28 +1079,27 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         },
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.statusBarsPadding()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = GuideMetrics.readingWidth).statusBarsPadding()) {
+                    val inset = if (tightHeader) 4.dp else 12.dp
+                    Row(Modifier.fillMaxWidth().padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(inset)) {
                         IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("book_back")) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
                         }
-                        TextButton(onClick = { playing = false; sheet = "order" },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                            contentPadding = if (expandedCompactToolbar) PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                                else ButtonDefaults.TextButtonContentPadding,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("book_order")) {
-                            Column(Modifier.weight(1f)) {
-                                Text(currentSectionTitle, style = MaterialTheme.typography.titleSmall,
-                                    maxLines = if (compactLabels && !expandedCompactToolbar) 1 else 2, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("book_chapter"))
-                                if (!compactLabels) Text(if (journey?.isEveningTexts == true) "${book.key.worship.title} · базовый текст" else if (journey != null && journey.parts.size > 1)
-                                    "${book.key.worship.title} · ${journey.parts.indexOf(book.key) + 1} из ${journey.parts.size}" else book.key.worship.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Default.ExpandMore, "Порядок службы")
-                        }
+                        BookChapterButton(
+                            title = currentSectionTitle,
+                            chapterNumber = remember(book, currentChapter.id) {
+                                book.chapters.indexOfFirst { it.id == currentChapter.id } + 1
+                            },
+                            subtitle = when {
+                                compactLabels -> null
+                                journey?.isEveningTexts == true -> "${book.key.worship.title} · базовый текст"
+                                journey != null && journey.parts.size > 1 ->
+                                    "${book.key.worship.title} · ${journey.parts.indexOf(book.key) + 1} из ${journey.parts.size}"
+                                else -> book.key.worship.title
+                            },
+                            short = shortViewport, modifier = Modifier.weight(1f),
+                            onClick = { playing = false; sheet = "order" })
                         if (toolbarMode && !expandedCompactToolbar) BookModePicker(mode, { currentEvents.changeMode(it) }, onOpen = {
                             playing = false; meaningFocusReturnRequested = false
                         }, compact = true, iconOnly = true,
@@ -1165,7 +1167,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.navigationBarsPadding()) {
+                Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = GuideMetrics.readingWidth).navigationBarsPadding()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     if (playing) {
                         Box(Modifier.fillMaxWidth().padding(top = if (compactPlayback) 0.dp else 6.dp), contentAlignment = Alignment.Center) {
@@ -1218,7 +1220,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                     wordMark = null
                 }
             }
-            LazyColumn(Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth().nestedScroll(manualScroll)
+            LazyColumn(Modifier.weight(1f).widthIn(max = GuideMetrics.readingWidth).fillMaxWidth().nestedScroll(manualScroll)
                 .onGloballyPositioned { coordinates ->
                     val bounds = coordinates.boundsInRoot()
                     if (readerViewport != bounds) readerViewport = bounds
@@ -1344,14 +1346,14 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             if (latestMeaningOwner === session.owner && meaningSession === session && !superseded) onOpenUrl(url)
         })
     }
-    if (sheet != null) ModalBottomSheet(
-        modifier = if (sheet == "options") Modifier.testTag("book_options_sheet") else Modifier,
-        onDismissRequest = {
+    fun dismissBookSheet() {
         dedicationReturnWork.job?.cancel()
         sheet = null
         dedicationSession = null
-    }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        GuideSheetSystemBars()
+    }
+    if (sheet != null) GuideModalSheet(
+        modifier = if (sheet == "options") Modifier.testTag("book_options_sheet") else Modifier,
+        onDismiss = ::dismissBookSheet) {
         when (sheet) {
             "hour_review" -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1403,9 +1405,10 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 otherPart = journey?.parts?.singleOrNull { it != book.key }?.worship,
                 onOpenOtherPart = { journey?.parts?.singleOrNull { it != book.key }?.let { currentEvents.choosePart(it) } },
                 corpusLoader = searchCorpusLoader, onSelectLocated = { currentEvents.chooseLocatedHit(it) },
-                selectionError = partSwitchError, selecting = switchingPart, dismissal = dismissal)
+                selectionError = partSwitchError, selecting = switchingPart, dismissal = dismissal,
+                onDismiss = ::dismissBookSheet)
             "order" -> Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Порядок службы", modifier = Modifier.weight(1f).semantics { heading() },
                         style = if (density.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
@@ -1413,6 +1416,9 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                     FilledTonalIconButton(onClick = { openSearch(false) }, modifier = Modifier.size(48.dp)
                         .testTag("book_order_find")) {
                         Icon(Icons.Default.Search, "Найти по словам")
+                    }
+                    IconButton(onClick = ::dismissBookSheet, modifier = Modifier.size(48.dp).testTag("book_order_close")) {
+                        Icon(Icons.Default.Close, "Закрыть порядок службы")
                     }
                 }
                 val bothReturns = showPauseReturn && jumpOrigin != null
@@ -1472,7 +1478,13 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                     } == true
                     val updateWarning = loadWarning ?: if (updateFailureRevision > 0)
                         "Не удалось открыть обновленный текст. Вы остались в прежней редакции" else null
-                    Text("Чтение", style = MaterialTheme.typography.headlineSmall)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Чтение", style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f).semantics { heading() })
+                        IconButton(onClick = ::dismissBookSheet, modifier = Modifier.size(48.dp).testTag("book_options_close")) {
+                            Icon(Icons.Default.Close, "Закрыть настройки чтения")
+                        }
+                    }
                     if (showOffer && optionsOfferAtTop) BookUpdateOffer(updateAvailable, updateWarning,
                         reserveRussianContext = optionsRussianSpace, russianContextCurrent = contextualProof,
                         onAccept = { currentEvents.acceptUpdate() })
@@ -1505,7 +1517,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 onAcceptUpdate = acceptCalendarUpdate.takeIf { onAcceptUpdate != null },
                 dedicationControls = dedicationControls, onChooseDedication = chooseDedication,
                 onReturnDedication = { currentEvents.returnDedicationSource() }, dedicationReturning = dedicationReturning,
-                dedicationActionError = dedicationActionError)
+                dedicationActionError = dedicationActionError, onDismiss = ::dismissBookSheet)
             "dedication" -> dedicationSession?.let { selection ->
                 val controls = selection.controls
                 BookDedicationChooser(controls.services, controls.parishId, controls.parishTitle,
@@ -1514,7 +1526,13 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             }
             "sources" -> LazyColumn(Modifier.heightIn(max = 600.dp), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item {
-                    Text("Состав книги", style = MaterialTheme.typography.headlineSmall)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Состав книги", style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f).semantics { heading() })
+                        IconButton(onClick = ::dismissBookSheet, modifier = Modifier.size(48.dp).testTag("book_sources_close")) {
+                            Icon(Icons.Default.Close, "Закрыть сведения о книге")
+                        }
+                    }
                     churchTypeInfo?.let {
                         Spacer(Modifier.height(12.dp))
                         Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_church_type"))
@@ -1610,24 +1628,22 @@ internal fun BookJourneyParts(journey: BookJourneyContext, activeKey: ServiceBoo
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val button: @Composable (ServiceBookKey, Modifier) -> Unit = { part, modifier ->
                 val current = part == activeKey
-                OutlinedButton(onClick = { onChoose(part) }, enabled = !switching,
-                    modifier = modifier.heightIn(min = 48.dp)
+                GuideTab(active = current, onSelect = { onChoose(part) }, enabled = !switching,
+                    modifier = modifier
                         .testTag((when (tag) {
                             "book_journey_parts" -> "book_part_"
                             "book_failed_parts" -> "book_failed_part_"
                             else -> "book_intro_part_"
-                        }) + part.worship.name.lowercase())
-                        .semantics { selected = current; role = Role.Tab },
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor =
-                        if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) {
-                    Text(part.worship.title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                        }) + part.worship.name.lowercase())) {
+                    Text(part.worship.title, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+                        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
                 }
             }
-            if (journey.parts.size > 2 || fontScale > 1.5f || maxWidth < 280.dp) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (journey.parts.size > 2 || fontScale >= 1.5f || maxWidth < 280.dp) {
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     journey.parts.forEach { button(it, Modifier.fillMaxWidth()) }
                 }
-            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            } else Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 journey.parts.forEach { button(it, Modifier.weight(1f)) }
             }
         }
@@ -1641,6 +1657,52 @@ internal fun bookPartAction(kind: WorshipKind): String = when (kind) {
     WorshipKind.MATINS -> "Открыть утреню"
     WorshipKind.VESPERS -> "Открыть вечерню"
     else -> "Открыть: ${kind.title}"
+}
+
+/** Keep the same reading viewport while one- and two-line section names alternate.
+ * In a very short window the chapter number corresponds to the order sheet. */
+@Composable
+private fun BookChapterButton(title: String, chapterNumber: Int, subtitle: String?, short: Boolean,
+    modifier: Modifier, onClick: () -> Unit) {
+    val titleStyle = MaterialTheme.typography.titleSmall
+    val captionStyle = MaterialTheme.typography.labelSmall
+    val density = LocalDensity.current
+    val minimum = with(density) {
+        if (short) 48.dp else titleStyle.lineHeight.toDp() * 2 +
+            (if (subtitle != null) captionStyle.lineHeight.toDp() else 0.dp) + 10.dp
+    }
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = minimum).testTag("book_order"),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(horizontal = if (short) 4.dp else 8.dp, vertical = 4.dp)) {
+        if (short) {
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val measurer = rememberTextMeasurer()
+                val labelWidth = measurer.measure(AnnotatedString(title), style = titleStyle,
+                    softWrap = false, maxLines = 1).size.width
+                val fits = labelWidth + with(density) { 20.dp.roundToPx() } <= constraints.maxWidth
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (fits) {
+                        Text(title, style = titleStyle, maxLines = 1, softWrap = false,
+                            modifier = Modifier.testTag("book_chapter"))
+                        Icon(Icons.Default.ExpandMore, "Порядок службы", Modifier.size(16.dp))
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.List, "Порядок службы. Раздел $chapterNumber. $title",
+                            Modifier.size(20.dp))
+                        Text(chapterNumber.toString(), style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.testTag("book_chapter"))
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("book_chapter"))
+                if (subtitle != null) Text(subtitle, style = captionStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Default.ExpandMore, "Порядок службы")
+        }
+    }
 }
 
 @Composable
@@ -1703,19 +1765,21 @@ internal fun BookModePicker(mode: BookReadingMode, onSelect: (BookReadingMode) -
             DropdownMenu(expanded, { expanded = false }) {
                 languages.forEach { value -> DropdownMenuItem(
                     text = { Text(value.title, modifier = Modifier.testTag("book_mode_menu_label_${value.name.lowercase()}")) },
+                    trailingIcon = if (mode == value) ({ Icon(Icons.Default.Check, null) }) else null,
                     modifier = Modifier.testTag("book_mode_${value.name.lowercase()}").semantics { selected = mode == value },
                     onClick = { expanded = false; onSelect(value) }) }
             }
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            languages.forEachIndexed { index, value ->
-                Surface(onClick = { onSelect(value) }, shape = MaterialTheme.shapes.small,
-                    color = if (mode == value) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = if (mode == value) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(minimumWidths[index].value).heightIn(min = 48.dp)
-                        .testTag("book_mode_${value.name.lowercase()}").semantics { selected = mode == value; role = Role.Tab }) {
-                    Box(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+            val languageSpace = minimumWidths[0] + minimumWidths[1] + 12.dp
+            Row(Modifier.weight(languageSpace.value).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                languages.forEachIndexed { index, value ->
+                    GuideTab(active = mode == value, onSelect = { onSelect(value) },
+                        modifier = Modifier.weight(minimumWidths[index].value)
+                            .testTag("book_mode_${value.name.lowercase()}")) {
                         Text(value.title, style = style, maxLines = 1, softWrap = false,
-                            modifier = Modifier.testTag("book_mode_label_${value.name.lowercase()}"))
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)
+                                .testTag("book_mode_label_${value.name.lowercase()}"))
                     }
                 }
             }
@@ -1855,8 +1919,11 @@ private fun BookUpdateOffer(available: Boolean, warning: String?, reserveRussian
 @Composable
 private fun BookOrderReturn(fromPause: Boolean, enabled: Boolean, onReturn: (Boolean) -> Unit) {
     TextButton(onClick = { onReturn(fromPause) }, enabled = enabled, modifier = Modifier.fillMaxWidth()
-        .heightIn(min = 48.dp).testTag(if (fromPause) "book_order_pause_return" else "book_order_return")) {
-        Text(if (fromPause) "К месту паузы" else "К прежнему месту")
+        .heightIn(min = 48.dp).testTag(if (fromPause) "book_order_pause_return" else "book_order_return"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        Icon(if (fromPause) Icons.Default.Pause else Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(if (fromPause) "К месту паузы" else "К прежнему месту", Modifier.weight(1f))
     }
 }
 
@@ -1910,7 +1977,8 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
     otherPart: WorshipKind? = null, onOpenOtherPart: () -> Unit = {},
     corpusLoader: (suspend () -> BookSearchCorpus)? = null,
     onSelectLocated: (BookLocatedSearchHit) -> Unit = { onSelect(it.hit) },
-    selectionError: String? = null, selecting: Boolean = false, dismissal: BookFirstHourDismissalScope? = null) {
+    selectionError: String? = null, selecting: Boolean = false, dismissal: BookFirstHourDismissalScope? = null,
+    onDismiss: (() -> Unit)? = null) {
     var query by rememberSaveable { mutableStateOf("") }
     var microphoneRequested by rememberSaveable { mutableStateOf(startMicrophone) }
     // Saving never serializes an unspent right or a live request. A restored opening is always spent.
@@ -2143,10 +2211,8 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
         if (speechState.status == SpeechStatus.UNAVAILABLE) guide.refreshAvailability() else listen()
     }
     val searchList = rememberLazyListState()
-    fun typeInstead() {
-        request.stop()
-        permissionMessage = null
-        microphoneRequested = false
+    fun returnToInput() {
+        revokeAutofocus()
         scope.launch {
             searchList.scrollToItem(0)
             withFrameNanos { }
@@ -2158,18 +2224,27 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
             }
         }
     }
+    fun typeInstead() {
+        request.stop()
+        permissionMessage = null
+        microphoneRequested = false
+        returnToInput()
+    }
     if (showingSights && sights.isNotEmpty()) {
         BookSightChoices(book.key.worship.title, sights, enabled = !selecting,
             onBack = { showingSights = false }, onSelect = onSelectLocated)
         return
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp).imePadding().testTag("book_search_sheet")
-        .semantics { stateDescription = if (searching) "Ищу в тексте службы" else "Поиск готов" }, contentPadding = PaddingValues(24.dp),
+        .semantics {
+            paneTitle = "Поиск в книге"
+            stateDescription = if (searching) "Ищу в тексте службы" else "Поиск готов"
+        }, contentPadding = PaddingValues(horizontal = GuideMetrics.pageInset, vertical = 12.dp),
         state = searchList, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().focusable().testTag("book_search_header"), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("Найти место", Modifier.weight(1f).testTag("book_search_title"),
+                Text("Найти место", Modifier.weight(1f).testTag("book_search_title").semantics { heading() },
                     style = if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleMedium
                         else MaterialTheme.typography.headlineSmall)
                 if (!fullSpeechPanel) TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
@@ -2179,6 +2254,10 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
                         Icon(Icons.Default.Mic, if (speechState.status == SpeechStatus.UNAVAILABLE)
                             "Найти по микрофону. Распознавание недоступно" else "Найти по микрофону")
                     }
+                }
+                if (onDismiss != null) IconButton(onClick = onDismiss,
+                    modifier = Modifier.size(48.dp).testTag("book_search_close")) {
+                    Icon(Icons.Default.Close, "Закрыть поиск")
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -2261,7 +2340,9 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
                 Text(if (corpusLoading || corpus.error != null || corpus.books.size == 1)
                     "Совпадений в открытой книге нет. Исправьте услышанные слова или попробуйте другую короткую фразу"
                     else if (corpus.books.size == 2) "Совпадений в обеих книгах нет. Исправьте услышанные слова или попробуйте другую короткую фразу"
-                    else "Совпадений в выбранных текстах нет. Исправьте услышанные слова или попробуйте другую короткую фразу")
+                    else "Совпадений в выбранных текстах нет. Исправьте услышанные слова или попробуйте другую короткую фразу",
+                    modifier = Modifier.testTag("book_search_empty").semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium)
                 if (otherPart != null && corpusLoader == null) {
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = onOpenOtherPart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -2290,14 +2371,15 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("book_search_hint"))
             }
             if (!searching && hits.size > 1) item {
-                Text("Совпадений: ${hits.size}", modifier = Modifier.testTag("book_search_count"), style = MaterialTheme.typography.bodySmall,
+                Text("Совпадений: ${hits.size}", modifier = Modifier.testTag("book_search_count")
+                    .semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(hits, key = { it.identity }) { located ->
                 val hit = located.hit
                 val tag = if (located.bookKey == book.key) "book_hit_${hit.blockId}" else "book_cross_hit_${located.identity}"
                 Surface(onClick = { onSelectLocated(located) }, enabled = !selecting, modifier = Modifier.fillMaxWidth().testTag(tag),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
+                    color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (corpus.books.size > 1) "${located.bookKey.worship.title} · ${hit.mode.title}" else hit.mode.title,
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -2320,6 +2402,14 @@ internal fun BookSearchSheet(book: ServiceBook, startMicrophone: Boolean, prefer
                         }
                         Text(excerpt, style = MaterialTheme.typography.bodyMedium)
                     }
+                }
+            }
+            if (!fullSpeechPanel && !searching && (hits.size > 1 || showShortcuts && shortcuts.orEmpty().size > 1)) item {
+                TextButton(onClick = ::returnToInput, enabled = !selecting, modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = GuideMetrics.target).testTag("book_search_return")) {
+                    Icon(Icons.Default.ArrowUpward, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Вернуться к вводу слов")
                 }
             }
         }
@@ -2410,7 +2500,7 @@ private fun BookClueOffer(target: BookClueTarget?, compact: Boolean, showOrigina
         else -> target.action
     }
     val explanation = target?.explanation ?: "Введите несколько слов, которые сейчас слышите."
-    Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer) {
+    Surface(Modifier.widthIn(max = GuideMetrics.readingWidth).fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onOpen, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)

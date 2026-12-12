@@ -1,10 +1,12 @@
 package ru.liturgyguide.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -23,6 +25,7 @@ import ru.liturgyguide.service.schedule.ScheduleImportPhase
 import ru.liturgyguide.service.schedule.ScheduleImportProgress
 import ru.liturgyguide.service.schedule.SchedulePublication
 import ru.liturgyguide.service.schedule.InternetService
+import ru.liturgyguide.service.schedule.ScheduleEntityIdentity
 import java.time.Instant
 import java.time.LocalDate
 
@@ -171,6 +174,49 @@ class TodayScreenTest {
         scrollTo("start_guide").assertTextEquals("Открыть текст").assertIsEnabled().performClick()
         compose.onNodeWithTag("service_book_chooser").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf(Request(LocalDate.of(2026, 11, 11), WorshipKind.LITURGY)), opened) }
+    }
+
+    @Test fun aRestoredSuggestionBelongsToOneBuildingAndDayAndIsClearedByWithdrawal() {
+        val restoration = StateRestorationTester(compose)
+        val day = LocalDate.of(2026, 11, 11)
+        val clock = Instant.parse("2026-11-11T06:00:00Z")
+        val loading = InternetScheduleState(parish.id, InternetScheduleStatus.UNAVAILABLE, loading = true)
+        val ready = InternetScheduleState(parish.id, InternetScheduleStatus.READY)
+        val state = mutableStateOf(loading)
+        val published = withServices(service(day.toString(), "09:00", "Утреня"))
+        var prompt: ReadingPrompt? = null
+        // These values change only during restoration, bypassing normal remember input resets.
+        var building = published
+        var date = day
+        restoration.setContent {
+            val selected = if (state.value.loading) parish else building
+            val guidance = readingGuidance(selected, date, clock, state.value, emptyList(), !state.value.loading)
+            val saved = rememberReachedPrompt(ScheduleEntityIdentity.fingerprint(selected), date, guidance,
+                published = !state.value.loading, readingFirst = true, personal = false)
+            SideEffect { prompt = saved }
+        }
+        fun publish() {
+            compose.runOnIdle { state.value = loading }
+            compose.runOnIdle { state.value = ready }
+            compose.runOnIdle { assertEquals(WorshipKind.LITURGY, prompt?.kind) }
+        }
+        publish()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertEquals(WorshipKind.LITURGY, prompt?.kind) }
+        building = published.copy(address = "Улица, 2")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertEquals(null, prompt) }
+        building = published
+        publish()
+        date = day.plusDays(1)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertEquals(null, prompt) }
+        date = day
+        publish()
+        compose.runOnIdle { state.value = ready.copy(sourceHasWithdrawals = true) }
+        compose.runOnIdle { assertEquals(null, prompt) }
+        compose.runOnIdle { state.value = ready }
+        compose.runOnIdle { assertEquals(null, prompt) }
     }
 
     @Test fun firstVisitCanFindAChurchOrReadWithoutOne() {

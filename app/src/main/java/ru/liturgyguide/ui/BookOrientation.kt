@@ -126,8 +126,8 @@ internal fun bookWordShortcuts(book: ServiceBook): List<BookWordShortcut> {
 @Composable
 internal fun BookWordShortcutRow(item: BookWordShortcut, enabled: Boolean, onSelect: () -> Unit) {
     Surface(onClick = onSelect, enabled = enabled, shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth().testTag("book_shortcut_${item.clue.name}")) {
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().testTag("book_shortcut_${item.clue.name}").semantics { role = Role.Button }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -179,7 +179,7 @@ internal fun BookOrderEntry(chapter: BookChapter, title: String, index: Int, isC
 
 @Composable
 internal fun BookReturnToPlace(enabled: Boolean, compact: Boolean, onReturn: () -> Unit, onDismiss: () -> Unit) {
-    Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(Modifier.widthIn(max = GuideMetrics.readingWidth).fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onReturn, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)

@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import ru.liturgyguide.model.Parish
 import ru.liturgyguide.model.ParishService
@@ -314,7 +316,7 @@ internal fun ScheduleCheckReceipt(state: InternetScheduleState?, timezone: Strin
 internal fun ArrivalCard(modifier: Modifier = Modifier, accent: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth(), color = if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large) {
-        Column(Modifier.padding(if (accent) 15.dp else 18.dp),
+        Column(Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(if (accent) 8.dp else 12.dp), content = content)
     }
 }
@@ -323,7 +325,8 @@ internal fun ArrivalCard(modifier: Modifier = Modifier, accent: Boolean = false,
 internal fun ArrivalAction(title: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, subtitle: String? = null) {
     val enlargedText = LocalDensity.current.fontScale >= 1.3f
-    Surface(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+    Surface(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .semantics { role = Role.Button },
         shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -346,7 +349,7 @@ internal fun TypicalScheduleContent(date: LocalDate) {
         Column {
             Surface(onClick = { expanded = !expanded }, color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("typical_schedule")
-                    .semantics { stateDescription = if (expanded) "Развернуто" else "Свернуто" }) {
+                    .semantics { role = Role.Button; stateDescription = if (expanded) "Развернуто" else "Свернуто" }) {
                 Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Как обычно проходят службы", style = MaterialTheme.typography.titleMedium)

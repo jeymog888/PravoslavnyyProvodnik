@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,18 +90,28 @@ internal fun BookMeaningPanel(content: BookMeaningContent, textSize: Int,
                 }
             }
             content.excerpt?.let { excerpt ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Из открытого текста", style = MaterialTheme.typography.labelLarge)
-                    if (fullExcerpt) ServiceText(excerpt, Modifier.testTag("book_meaning_excerpt"),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else Text(excerpt, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("book_meaning_excerpt"))
-                    TextButton(onClick = { fullExcerpt = !fullExcerpt }, modifier = Modifier.heightIn(min = 48.dp)
-                        .testTag("book_meaning_excerpt_toggle").semantics {
-                            stateDescription = if (fullExcerpt) "Развернуто" else "Свернуто"
-                        }) { Text(if (fullExcerpt) "Свернуть фрагмент" else "Показать весь фрагмент") }
+                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+                        // Measure the collapsed excerpt at its actual width and font scale, including
+                        // when expanded. Reflow can make the toggle unnecessary in either direction.
+                        val style = MaterialTheme.typography.bodyMedium
+                        val more = rememberTextMeasurer().measure(AnnotatedString(excerpt), style = style,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, constraints = constraints).hasVisualOverflow
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Из открытого текста", style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { heading() })
+                            if (fullExcerpt || !more) ServiceText(excerpt, Modifier.testTag("book_meaning_excerpt"),
+                                style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else Text(excerpt, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("book_meaning_excerpt"))
+                            if (more) TextButton(onClick = { fullExcerpt = !fullExcerpt },
+                                modifier = Modifier.heightIn(min = GuideMetrics.target)
+                                    .testTag("book_meaning_excerpt_toggle").semantics {
+                                        stateDescription = if (fullExcerpt) "Развернуто" else "Свернуто"
+                                    }) { Text(if (fullExcerpt) "Свернуть фрагмент" else "Показать весь фрагмент") }
+                        }
+                    }
                 }
             }
         }
