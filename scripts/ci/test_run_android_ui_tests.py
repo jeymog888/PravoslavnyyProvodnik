@@ -231,6 +231,31 @@ class WrapperChecks(unittest.TestCase):
         self.assertEqual(sum("force-stop" in x for x in calls), 1)
         self.assertEqual(calls.count(["test-suite"]), 1)
 
+    def test_restarted_launcher_activity_can_precede_window_focus(self):
+        pending = fixture()
+        pending["windows"] = pending["windows"].replace("isOnScreen=true", "isOnScreen=false")
+        pending["displays"] = f"  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{{e2057cc u0 {ci.HOME_COMPONENT} t9}}\n"
+        self.assertEqual(ci.readiness(pending)["verdict"], "UNKNOWN")
+        self.assertEqual(ci.readiness(pending, after_launcher_restart=True)["verdict"], "LAUNCHER_TRANSITION")
+        with patch.object(ci.time, "sleep", lambda _: None):
+            code, result, calls = self.run_fake([fixture(True), pending, fixture()])
+        self.assertEqual(code, 0)
+        self.assertEqual([x["verdict"] for x in result["readiness"]][-3:], ["READY"] * 3)
+        self.assertEqual(calls.count(["test-suite"]), 1)
+
+    def test_activity_record_alone_cannot_bypass_owner_checks(self):
+        activity = f"  mFocusedApp=ActivityRecord{{e2057cc u0 {ci.HOME_COMPONENT} t9}}\n"
+        hidden = fixture()["windows"].replace("isOnScreen=true", "isOnScreen=false")
+        for record, windows in [(activity * 2, hidden), (activity.replace("u0 ", "u1 "), hidden),
+                                (activity.replace(ci.HOME_COMPONENT, "other/.Other"), hidden),
+                                (activity, hidden.replace("package=" + ci.HOME_PACKAGE, "package=other")),
+                                (activity, fixture()["windows"]), (activity, hidden + window("x", "Overlay", "other"))]:
+            state = {**fixture(), "displays": "  mCurrentFocus=null\n" + record, "windows": windows}
+            code, result, calls = self.run_fake([fixture(True), state, fixture()])
+            self.assertEqual(code, 3)
+            self.assertFalse(result["tests_started"])
+            self.assertNotIn(["test-suite"], calls)
+
     def test_restart_never_waits_through_overlay_or_unknown_focus(self):
         for extra in ("", "  mFocusedApp=null\n  mCurrentFocus=null\n", "  mFocusedApp=null\n"):
             state = fixture()

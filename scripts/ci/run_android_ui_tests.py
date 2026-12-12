@@ -58,10 +58,13 @@ def readiness(data, *, after_launcher_restart=False):
             return {"verdict": "NOT_READY", "reason": "keyguard showing"}
         focus_lines = re.findall(r"^\s*mCurrentFocus=(.+)$", data["windows"] + "\n" + data["displays"], re.M)
         focus = [re.fullmatch(r"Window\{(\S+) u(\d+) (.+)\}", value.strip()) for value in focus_lines]
-        # On API 35 the restarted launcher may have neither a window nor a focused
-        # activity yet. Only this exact observed pair is eligible for a bounded wait.
+        # A restarted Pixel launcher may have an activity but no focused window.
+        # This intermediate state only permits another observation, never a test.
+        records = re.findall(r"^\s*mFocusedApp=(.+)$", data["displays"], re.M)
+        pending_activity = len(records) == 1 and re.fullmatch(
+            r"ActivityRecord\{[a-f0-9]+ u0 " + re.escape(HOME_COMPONENT) + r" t[0-9]+\}", records[0]) is not None
         between_windows = (after_launcher_restart and focus_lines == ["null"] and
-                           re.findall(r"^\s*mFocusedApp=(.+)$", data["displays"], re.M) == ["null"])
+                           (records == ["null"] or pending_activity))
         if not between_windows and (not focus or not all(focus) or len({match.groups() for match in focus}) != 1):
             raise ValueError("missing/ambiguous current focus")
         identity = None if between_windows else focus[0].groups()
@@ -85,6 +88,11 @@ def readiness(data, *, after_launcher_restart=False):
         focused = inventory.get(identity[:2]) if identity is not None else None
         pending_home = (after_launcher_restart and focused is not None and not focused[3] and
                         focused[0] == identity[2] and focused[0] in HOME_TITLES and focused[2] == HOME_PACKAGE)
+        if between_windows and pending_activity:
+            hidden_homes = [key for key, (title, _, package, visible) in inventory.items()
+                            if key[1] == "0" and package == HOME_PACKAGE and title in HOME_TITLES and not visible]
+            if len(hidden_homes) != 1:
+                return {"verdict": "NOT_READY", "reason": "launcher activity lacks one matching hidden window"}
         if between_windows or pending_home:
             if all(not visible or (package, title) in DECOR for title, _, package, visible in inventory.values()):
                 return {"verdict": "LAUNCHER_TRANSITION", "reason": "restarted HOME has no visible window yet"}
