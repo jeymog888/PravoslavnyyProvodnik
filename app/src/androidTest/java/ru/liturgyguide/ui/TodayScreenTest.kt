@@ -91,7 +91,24 @@ class TodayScreenTest {
         scrollTo("today_service_time").assertTextEquals("08:00")
         scrollTo("today_service_title").assertTextEquals(morning.title)
         scrollTo("today_service_relation").assertTextEquals("Судя по времени начала, служба может ещё идти")
-        scrollTo("open_service_book").assertTextEquals("Открыть литургию").performClick()
+        // A date/kind callback cannot represent the combined service. Ask before selecting just one text.
+        scrollTo("open_service_book").assertTextEquals("Выбрать доступные тексты").assertIsEnabled().performClick()
+        compose.onNodeWithTag("service_chooser_date").assertTextEquals("Тексты на 11 ноября 2026")
+        compose.runOnIdle { assertEquals(emptyList<Request>(), opened) }
+        choose(WorshipKind.LITURGY)
+        compose.onNodeWithTag("service_book_chooser").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(Request(LocalDate.of(2026, 11, 11), WorshipKind.LITURGY)), opened) }
+    }
+
+    @Test fun anOrdinaryLiturgyStillOpensDirectlyWithoutAChooser() {
+        val morning = service("2026-11-11", "08:00", "Литургия")
+        val opened = mutableListOf<Request>()
+        launch(withServices(morning), Instant.parse("2026-11-11T05:30:00Z"), opened = opened)
+        scrollTo("today_service_time").assertTextEquals("08:00")
+        scrollTo("today_service_title").assertTextEquals(morning.title)
+        scrollTo("today_service_relation").assertTextEquals("Судя по времени начала, служба может ещё идти")
+        scrollTo("open_service_book").assertTextEquals("Открыть литургию").assertIsEnabled().performClick()
+        compose.onNodeWithTag("service_book_chooser").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf(Request(LocalDate.of(2026, 11, 11), WorshipKind.LITURGY)), opened) }
     }
 
@@ -127,13 +144,33 @@ class TodayScreenTest {
         scrollTo("today_refresh_schedule").performClick()
         scrollTo("today_schedule_loading").assertTextEquals("Находим сайт храма")
         compose.onNodeWithTag("today_refresh_schedule").assertDoesNotExist()
-        scrollTo("start_guide").assertIsEnabled().performClick()
+        // At 13:00 local time there is no basis for automatically suggesting a liturgy.
+        scrollTo("today_correct_service").assertTextEquals("Подобрать текст").assertIsEnabled()
+        compose.onNodeWithTag("start_guide").assertDoesNotExist()
+        scrollTo("today_other_services").assertTextEquals("Выбрать другой текст").assertIsEnabled().performClick()
+        compose.onNodeWithTag("service_chooser_date").assertTextEquals("Тексты на 11 ноября 2026")
+        compose.runOnIdle { assertEquals(emptyList<Request>(), opened) }
+        choose(WorshipKind.LITURGY)
+        compose.onNodeWithTag("service_book_chooser").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(1, refreshes)
             assertEquals(listOf(Request(LocalDate.of(2026, 11, 11), WorshipKind.LITURGY)), opened)
             state.value = state.value.copy(loading = false)
         }
         scrollTo("today_refresh_schedule").assertIsEnabled()
+    }
+
+    @Test fun morningSuggestionOpensWithOneTapWhileScheduleRefreshIsPending() {
+        val state = InternetScheduleState(parish.id, InternetScheduleStatus.UNAVAILABLE, loading = true)
+        val opened = mutableListOf<Request>()
+        launch(parish, Instant.parse("2026-11-11T06:00:00Z"), opened, schedule = { state },
+            progress = ScheduleImportProgress(parish.id, ScheduleImportPhase.FINDING_SITE))
+        scrollTo("today_schedule_loading").assertTextEquals("Находим сайт храма")
+        compose.onNodeWithTag("today_refresh_schedule").assertDoesNotExist()
+        scrollTo("today_reading_suggestion").assertTextEquals("Литургия")
+        scrollTo("start_guide").assertTextEquals("Открыть текст").assertIsEnabled().performClick()
+        compose.onNodeWithTag("service_book_chooser").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(Request(LocalDate.of(2026, 11, 11), WorshipKind.LITURGY)), opened) }
     }
 
     @Test fun firstVisitCanFindAChurchOrReadWithoutOne() {

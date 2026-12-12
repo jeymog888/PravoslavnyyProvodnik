@@ -74,13 +74,17 @@ class ScheduleRefreshFeedbackTest(private val churchDetails: Boolean, private va
             repeat(30) {
                 compose.mainClock.advanceTimeBy(300)
                 compose.waitForIdle()
-                val target = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().singleOrNull()
-                if (target != null) {
-                    val viewport = container.getBoundsInRoot()
-                    val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-                    if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom)
-                        return compose.onNodeWithTag(tag).assertIsDisplayed()
+                // Read both nodes from one traversal. Loading animation frames can
+                // otherwise replace a node between two instrumented bounds queries.
+                val nodes = compose.onAllNodes(hasTestTag(containerTag) or hasTestTag(tag)).fetchSemanticsNodes()
+                val fullyVisible = compose.runOnUiThread {
+                    val viewport = nodes.single { it.config[SemanticsProperties.TestTag] == containerTag }.boundsInRoot
+                    val target = nodes.singleOrNull { it.config[SemanticsProperties.TestTag] == tag }
+                        ?: return@runOnUiThread false
+                    val top = target.positionInRoot.y
+                    target.size.height > 0 && top >= viewport.top && top + target.size.height <= viewport.bottom
                 }
+                if (fullyVisible) return compose.onNodeWithTag(tag).assertIsDisplayed()
                 container.performTouchInput {
                     swipe(Offset(centerX, height * .8f), Offset(centerX, height * .55f), durationMillis = 800)
                 }

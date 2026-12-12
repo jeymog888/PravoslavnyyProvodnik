@@ -5,13 +5,15 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.After
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -30,7 +32,7 @@ import java.util.UUID
 /** New dated books and accepted legacy readings have separate stores and explicit entry points. */
 @RunWith(AndroidJUnit4::class)
 class ReadingEntryPreservationTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val compose = createAndroidComposeRule<ComponentActivity>()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val prefix = "reading-entry-${UUID.randomUUID()}"
     private val preferences = context.getSharedPreferences("$prefix-guide", Context.MODE_PRIVATE)
@@ -42,7 +44,6 @@ class ReadingEntryPreservationTest {
             else -> super.getSharedPreferences(name, mode)
         }
     }
-    private val mounted = mutableStateOf(true)
     private val books = NavigationMigrationBooks()
     private val container = AppContainer(context, scheduleOverride = OfflineInternetSchedules, booksOverride = books)
     private val parish get() = container.parishes.getOrThrow().selected(null)
@@ -51,22 +52,24 @@ class ReadingEntryPreservationTest {
     private val date = LocalDate.of(2026, 12, 5)
     private val key get() = ServiceBookKey(date.toString())
 
-    @After fun clean() {
-        compose.runOnIdle { mounted.value = false }
-        compose.waitForIdle()
-        context.deleteSharedPreferences("$prefix-guide")
-        context.deleteSharedPreferences("$prefix-books")
+    // Dispose the composition and close its Activity before deleting the two test stores.
+    // A second recomposition from @After used to obscure failures in the tested route.
+    private val clean = object : ExternalResource() {
+        override fun after() {
+            context.deleteSharedPreferences("$prefix-guide")
+            context.deleteSharedPreferences("$prefix-books")
+        }
     }
+    @get:Rule val rules: TestRule = RuleChain.outerRule(clean).around(compose)
 
     @Test fun openingWithoutAScheduleLoadsTheExactDayAndStartsPaused() {
         clear()
         launch()
-        home("start_guide").assertTextEquals("Открыть литургию").performClick()
+        home("today_other_services").assertIsEnabled().performClick()
+        chooseLiturgy()
         awaitBook()
         compose.onNodeWithTag("book_saved").assertTextContains("5 декабря 2026", substring = true)
-        compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Прокручивать текст")
         assertEquals(listOf(key), books.requests.toList())
-        assertEquals(key, requireNotNull(BookReadingStore(bookPreferences).last(parish.id)).key)
         // Opening a downloaded book must not create a guessed stage in the former player.
         assertNull(preferences.getString("stage_id", null))
         assertFalse(preferences.contains(ServicePlaybackStore.PLAYBACK_KEY))
@@ -78,8 +81,9 @@ class ReadingEntryPreservationTest {
         val before = preferences.getString(ServicePlaybackStore.PLAYBACK_KEY, null)
         launch()
         compose.onNodeWithTag("nav_church").performClick()
-        compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag("church_read_liturgy"))
-        compose.onNodeWithTag("church_read_liturgy").performClick()
+        compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag("church_other_services"))
+        compose.onNodeWithTag("church_other_services").assertIsEnabled().performClick()
+        chooseLiturgy()
         awaitBook()
         assertEquals(key, books.requests.single())
         assertEquals("creed", preferences.getString("stage_id", null))
@@ -102,9 +106,10 @@ class ReadingEntryPreservationTest {
         val before = preferences.all.toMap()
         launch()
         compose.onNodeWithTag("nav_church").performClick()
-        compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag("church_read_liturgy"))
+        compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag("church_other_services"))
         compose.runOnIdle { assertEquals(before, preferences.all) }
-        compose.onNodeWithTag("church_read_liturgy").performClick()
+        compose.onNodeWithTag("church_other_services").assertIsEnabled().performClick()
+        chooseLiturgy()
         awaitBook()
         compose.runOnIdle { assertEquals(before, preferences.all) }
         compose.onNodeWithTag("book_back").performClick()
@@ -126,17 +131,30 @@ class ReadingEntryPreservationTest {
             ServiceSession("creed", now.toEpochMilli()), resetBookmarks = false, bookmark = PlaybackBookmark.at(plan, state)))
     }
     private fun launch() { compose.setContent {
-        CompositionLocalProvider(LocalContext provides localContext) {
-            if (mounted.value) AppNavigation(container, Clock.fixed(now, ZoneOffset.UTC), monotonicMillis = { 1_000L })
+        CompositionLocalProvider(LocalContext provides localContext, LocalActivityResultRegistryOwner provides compose.activity) {
+            AppNavigation(container, Clock.fixed(now, ZoneOffset.UTC))
         }
     } }
     private fun home(tag: String): SemanticsNodeInteraction {
         compose.onNodeWithTag("main_content").performScrollToNode(hasTestTag(tag))
         return compose.onNodeWithTag(tag)
     }
+    private fun chooseLiturgy() {
+        // At noon there need not be a confident suggestion, even for this same date.
+        compose.onNodeWithTag("service_chooser_date").assertTextEquals("Тексты на 5 декабря 2026")
+        assertTrue(books.requests.isEmpty())
+        compose.onNodeWithTag("service_book_choose_liturgy").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("service_book_chooser").assertDoesNotExist()
+    }
     private fun awaitBook() {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("book_content").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(650)
         compose.waitForIdle()
+        compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Прокручивать текст")
+        val saved = requireNotNull(BookReadingStore(bookPreferences).last(parish.id))
+        assertEquals(key, saved.key)
+        assertEquals(parish.id, saved.parishId)
+        assertEquals(BookAnchorKind.HEADER, saved.anchorKind)
     }
 }
