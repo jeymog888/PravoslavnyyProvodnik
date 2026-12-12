@@ -164,6 +164,44 @@ class WrapperChecks(unittest.TestCase):
         self.assertEqual(sum("force-stop" in x for x in calls), 1)
         self.assertEqual(calls.count(["test-suite"]), 1)
 
+    def test_restarted_launcher_needs_visible_home_then_two_fresh_observations(self):
+        empty = fixture()
+        empty["displays"] = "  mCurrentFocus=null\n  mFocusedApp=null\n"
+        empty["windows"] = window("status", "StatusBar", "com.android.systemui", 1000)
+        pending = fixture()
+        pending["windows"] = pending["windows"].replace("isOnScreen=true", "isOnScreen=false")
+        for stage in (empty, pending):
+            self.assertEqual(ci.readiness(stage)["verdict"], "UNKNOWN")
+        with patch.object(ci.time, "sleep", lambda _: None):
+            code, result, calls = self.run_fake([fixture(True), empty, pending, fixture()])
+        self.assertEqual(code, 0)
+        self.assertEqual([x["verdict"] for x in result["readiness"]],
+                         ["KNOWN_LAUNCHER_ANR", "LAUNCHER_TRANSITION", "LAUNCHER_TRANSITION", "READY", "READY", "READY"])
+        self.assertEqual(sum("force-stop" in x for x in calls), 1)
+        self.assertEqual(calls.count(["test-suite"]), 1)
+
+    def test_restart_never_waits_through_overlay_or_unknown_focus(self):
+        for extra in ("", "  mFocusedApp=null\n  mCurrentFocus=null\n", "  mFocusedApp=null\n"):
+            state = fixture()
+            state["displays"] = "  mCurrentFocus=null\n" + extra
+            if extra == "  mFocusedApp=null\n":
+                state["windows"] = window("overlay", "Other", "android", 1000)
+            code, result, calls = self.run_fake([fixture(True), state, fixture()])
+            self.assertEqual(code, 3)
+            self.assertFalse(result["tests_started"])
+            self.assertNotIn(["test-suite"], calls)
+
+    def test_launcher_transition_cannot_extend_preparation_deadline(self):
+        pending = fixture()
+        pending["windows"] = pending["windows"].replace("isOnScreen=true", "isOnScreen=false")
+        ticks = iter(range(0, 1000))
+        with patch.object(ci.time, "monotonic", lambda: next(ticks)), patch.object(ci.time, "sleep", lambda _: None):
+            code, result, calls = self.run_fake([fixture(True), pending])
+        self.assertEqual(code, 3)
+        self.assertFalse(result["tests_started"])
+        self.assertEqual(result["recovery_count"], 1)
+        self.assertNotIn(["test-suite"], calls)
+
     def test_repeated_anr_does_not_launch_or_restart_twice(self):
         code, result, calls = self.run_fake([fixture(True)])
         self.assertEqual(code, 3); self.assertFalse(result["tests_started"])

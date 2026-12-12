@@ -28,7 +28,7 @@ HEALTH_READS = (
 )
 
 
-def readiness(data):
+def readiness(data, *, after_launcher_restart=False):
     """API 35 CI-image format only. Missing/ambiguous evidence never grants readiness."""
     try:
         def unique(pattern, text):
@@ -58,9 +58,13 @@ def readiness(data):
             return {"verdict": "NOT_READY", "reason": "keyguard showing"}
         focus_lines = re.findall(r"^\s*mCurrentFocus=(.+)$", data["windows"] + "\n" + data["displays"], re.M)
         focus = [re.fullmatch(r"Window\{(\S+) u(\d+) (.+)\}", value.strip()) for value in focus_lines]
-        if not focus or not all(focus) or len({match.groups() for match in focus}) != 1:
+        # On API 35 the restarted launcher may have neither a window nor a focused
+        # activity yet. Only this exact observed pair is eligible for a bounded wait.
+        between_windows = (after_launcher_restart and focus_lines == ["null"] and
+                           re.findall(r"^\s*mFocusedApp=(.+)$", data["displays"], re.M) == ["null"])
+        if not between_windows and (not focus or not all(focus) or len({match.groups() for match in focus}) != 1):
             raise ValueError("missing/ambiguous current focus")
-        identity = focus[0].groups()
+        identity = None if between_windows else focus[0].groups()
         blocks = re.split(r"(?=^  Window #\d+ Window\{)", data["windows"], flags=re.M)[1:]
         if not blocks:
             raise ValueError("missing window inventory")
@@ -78,7 +82,13 @@ def readiness(data):
             owner = owner.groups()
             visible = visible_match[1] == "true"
             inventory[header[:2]] = (header[2], owner[0], owner[1], visible)
-        focused = inventory.get(identity[:2])
+        focused = inventory.get(identity[:2]) if identity is not None else None
+        pending_home = (after_launcher_restart and focused is not None and not focused[3] and
+                        focused[0] == identity[2] and focused[0] in HOME_TITLES and focused[2] == HOME_PACKAGE)
+        if between_windows or pending_home:
+            if all(not visible or (package, title) in DECOR for title, _, package, visible in inventory.values()):
+                return {"verdict": "LAUNCHER_TRANSITION", "reason": "restarted HOME has no visible window yet"}
+            return {"verdict": "NOT_READY", "reason": "visible app during launcher transition"}
         if focused is None or focused[0] != identity[2] or not focused[3]:
             raise ValueError("focus absent/not visible in inventory")
         known_anr = focused[:3] == (ANR_TITLE, "1000", "android")
@@ -120,9 +130,19 @@ def prepare(args, read, snapshot, result, clock=None):
             if read(name, "shell", *command, timeout=5, deadline=deadline) is None:
                 result["environment_error"] = "launcher preparation command failed"
                 return False
-        post = readiness(snapshot("post-recovery", health_only=True, with_screen=True, deadline=deadline))
-        result["readiness"].append({"phase": "post-recovery", **post})
-        if post["verdict"] != "READY":
+        # No further restarts and no retry of tests. Keep the original preparation
+        # deadline and require full READY here and in the two fresh observations below.
+        attempt = 0
+        while True:
+            phase = "post-recovery" if attempt == 0 else "post-recovery-" + str(attempt)
+            post = readiness(snapshot(phase, health_only=True, with_screen=attempt == 0, deadline=deadline),
+                             after_launcher_restart=True)
+            result["readiness"].append({"phase": phase, **post})
+            if post["verdict"] != "LAUNCHER_TRANSITION" or clock() >= deadline:
+                break
+            time.sleep(min(0.25, max(0, deadline - clock())))
+            attempt += 1
+        if post["verdict"] != "READY" or clock() >= deadline:
             result["environment_error"] = "launcher restart did not produce observed readiness"
             return False
     elif state["verdict"] not in ("READY", "BOOT_TRANSITION"):
