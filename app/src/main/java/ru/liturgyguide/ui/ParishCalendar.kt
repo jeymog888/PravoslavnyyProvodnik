@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.liturgyguide.model.Parish
 import ru.liturgyguide.model.ParishService
@@ -35,10 +36,12 @@ internal val parishCalendarYears = 1900..2199
 private val russian = Locale.forLanguageTag("ru")
 private val monthFormat = DateTimeFormatter.ofPattern("LLLL uuuu", russian)
 private val dateFormat = DateTimeFormatter.ofPattern("d MMMM uuuu", russian)
+private val shortDateFormat = DateTimeFormatter.ofPattern("d MMMM", russian)
 private val dayFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", russian)
 private val spokenDateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM uuuu", russian)
 private val savedFormat = DateTimeFormatter.ofPattern("d MMMM uuuu, HH:mm", russian)
 private fun String.caption() = replaceFirstChar { it.titlecase(russian) }
+private fun LocalDate.label(today: LocalDate) = format(if (year == today.year) shortDateFormat else dateFormat)
 
 /** The first column is Monday. Padding cells have no semantics or action. */
 internal fun calendarWeeks(month: YearMonth): List<List<LocalDate?>> {
@@ -129,6 +132,13 @@ internal fun ParishCalendarSheet(church: Parish, state: InternetScheduleState?, 
     val day = ScheduleTime.date(preview)?.takeIf { it.year in parishCalendarYears } ?: selected
     val list = rememberLazyListState()
     var accepting by remember { mutableStateOf(true) }
+    // Returning to the same date must not revive an old press. Change the token on each
+    // preview, including picker round-trips, before Compose can deliver the next event.
+    var revision by remember { mutableIntStateOf(0) }
+    val view = revision
+    val latest by rememberUpdatedState(current)
+    fun activePreview() = accepting && view == revision && !manual && preview == day.toString() &&
+        displayed == shown && displayed == latest
     DisposableEffect(Unit) { onDispose { accepting = false } }
     // Disposal is a frame too late for two queued taps. Revoke the sheet before calling
     // the parent, including Back, swipe dismissal, date selection and opening a book.
@@ -138,14 +148,24 @@ internal fun ParishCalendarSheet(church: Parish, state: InternetScheduleState?, 
         action()
     }
     fun close() = finish(dismiss)
-    fun confirm(date: LocalDate, fromPicker: Boolean) {
-        if (manual == fromPicker && preview == day.toString()) finish { choose(date) }
-    }
     fun inspect(date: LocalDate) {
-        if (accepting && !manual && date.year in parishCalendarYears) {
+        if (activePreview() && date.year in parishCalendarYears) {
+            revision++
             preview = date.toString()
             list.requestScrollToItem(0)
         }
+    }
+    fun showPicker() {
+        if (activePreview()) {
+            revision++
+            manual = true
+        }
+    }
+    fun leavePicker(date: LocalDate?) {
+        if (!accepting || !manual || view != revision) return
+        manual = false
+        if (date != null) inspect(date)
+        else revision++
     }
     // Invoking interact can expire the automatic source-search callbacks. Recheck both the
     // occurrence and the viewed date before handing off the original service to the reader.
@@ -153,8 +173,7 @@ internal fun ParishCalendarSheet(church: Parish, state: InternetScheduleState?, 
     val currentInteraction by rememberUpdatedState(interact)
     val currentOpen by rememberUpdatedState(onOpenService)
     val open: ((ParishService) -> Unit)? = if (onOpenService == null) null else { event ->
-        fun permitted() = accepting && !manual && preview == day.toString() &&
-            displayed == shown && displayed.permits(actual(), day, event)
+        fun permitted() = activePreview() && displayed.permits(actual(), day, event)
         if (permitted() && currentInteraction() && permitted()) currentOpen?.let { read ->
             finish {
                 dismiss()
@@ -171,13 +190,20 @@ internal fun ParishCalendarSheet(church: Parish, state: InternetScheduleState?, 
             // window, the same dates are available as rows and day-by-day controls.
             val grid = !large && maxWidth >= 360.dp && maxHeight >= 560.dp
             val inset = if (grid && maxWidth < 376.dp) 8.dp else 16.dp
+            val entries = displayed.byDate[day]?.entries.orEmpty()
+            val adjacent = if (entries.isEmpty()) displayed.nearest(day) else null
+            val otherDays = if (grid) emptyList() else displayed.days.filterNot {
+                it.date == day || it.date == adjacent?.date
+            }
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Календарь", Modifier.weight(1f).semantics { heading() },
                         style = if (large) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineSmall)
-                    if (large) IconButton(onClick = { inspect(shown.today) }, modifier = Modifier.testTag("calendar_today")) {
+                    if (large) IconButton(onClick = { inspect(displayed.today) }, enabled = !changed,
+                        modifier = Modifier.testTag("calendar_today")) {
                         Icon(Icons.Default.Today, "Сегодня")
-                    } else TextButton(onClick = { inspect(shown.today) }, modifier = Modifier.testTag("calendar_today")) {
+                    } else TextButton(onClick = { inspect(displayed.today) }, enabled = !changed,
+                        modifier = Modifier.testTag("calendar_today")) {
                         Text("Сегодня")
                     }
                     IconButton(onClick = ::close, modifier = Modifier.size(48.dp).testTag("calendar_close")) {
@@ -196,7 +222,13 @@ internal fun ParishCalendarSheet(church: Parish, state: InternetScheduleState?, 
                             Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Расписание изменилось", style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.testTag("calendar_changed").semantics { liveRegion = LiveRegionMode.Polite })
-                                Button(onClick = { shown = current; list.requestScrollToItem(0) },
+                                Button(onClick = {
+                                    if (accepting && !manual && view == revision && current == latest) {
+                                        revision++
+                                        shown = current
+                                        list.requestScrollToItem(0)
+                                    }
+                                },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("calendar_reload")) {
                                     Text("Показать изменения")
                                 }
@@ -204,65 +236,66 @@ internal fun ParishCalendarSheet(church: Parish, state: InternetScheduleState?, 
                         }
                     } else {
                         if (grid) item("month") {
-                            CalendarMonth(shown, day, ::inspect, onManual = { manual = true })
+                            CalendarMonth(displayed, day, ::inspect, onManual = ::showPicker)
                         }
                         item("day") {
                             CalendarNavigator(day, month = false, onChange = ::inspect,
-                                onManual = { manual = true }, standaloneDay = !grid)
+                                onManual = ::showPicker, standaloneDay = !grid)
                         }
-                        if (shown.note != null) item("notice") {
+                        if (displayed.note != null) item("notice") {
                             Surface(color = colors.secondaryContainer, shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth().testTag("calendar_notice")) {
-                                Text(shown.note.orEmpty(), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                                Text(displayed.note, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        val entries = shown.byDate[day]?.entries.orEmpty()
                         if (entries.isNotEmpty()) {
                             item("zone") {
                                 Text("По местному времени храма", style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant)
                             }
                             items(entries, key = { agendaServiceTag(it) }) { service ->
-                                ScheduleServiceRow(service, "calendar_" + agendaServiceTag(service), true, open)
+                                key(view) { ScheduleServiceRow(service, "calendar_" + agendaServiceTag(service), true, open) }
                             }
                         } else {
-                            if (shown.days.isNotEmpty()) item("gap") {
+                            if (displayed.days.isNotEmpty()) item("gap") {
                                 Text("На эту дату нет записей. Это не значит, что служб не будет.",
                                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("calendar_gap"))
                             }
-                            shown.nearest(day)?.let { next ->
+                            adjacent?.let { next ->
                                 item("nearest") {
-                                    val ahead = next.date > day
-                                    val entry = if (ahead) next.entries.first() else next.entries.last()
-                                    ArrivalAction(if (ahead) "Следующая запись" else "Предыдущая запись",
-                                        Icons.Default.Event, { inspect(next.date) }, Modifier.testTag("calendar_nearest"),
-                                        subtitle = next.date.format(dateFormat) + " · " + entry.time)
+                                    val entry = if (next.date > day) next.entries.first() else next.entries.last()
+                                    // A partial publication proves this row, not that it is the next service.
+                                    key(view) {
+                                        CalendarPreviewLink("Посмотреть " + next.date.label(displayed.today),
+                                            entry.time + " · " + (serviceKindTitle(entry.title) ?: entry.title),
+                                            Modifier.testTag("calendar_nearest")) {
+                                            if (activePreview() && displayed.permits(actual(), next.date, entry))
+                                                inspect(next.date)
+                                        }
+                                    }
                                 }
                             }
                         }
                         item("select") {
-                            OutlinedButton(onClick = { confirm(day, fromPicker = false) }, shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("calendar_apply")) {
-                                Text("Показать этот день")
+                            key(view) {
+                                OutlinedButton(onClick = {
+                                    if (activePreview() && displayed == actual()) finish { choose(day) }
+                                }, shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("calendar_apply")) {
+                                    Text("Выбрать " + day.label(displayed.today), textAlign = TextAlign.Center)
+                                }
                             }
                         }
-                        if (!grid && shown.days.isNotEmpty()) {
+                        if (otherDays.isNotEmpty()) {
                             item("listTitle") {
-                                Text("Дни с расписанием", style = MaterialTheme.typography.titleMedium,
+                                Text("Другие дни с расписанием", style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.padding(top = 8.dp).semantics { heading() })
                             }
-                            items(shown.days, key = { it.date.toString() }) { entry ->
-                                val active = day == entry.date
-                                Surface(onClick = { inspect(entry.date) }, shape = MaterialTheme.shapes.small,
-                                    color = if (active) colors.primary else colors.surface,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                        .testTag("calendar_day_${entry.date}").semantics { this.selected = active }) {
-                                    Column(Modifier.padding(12.dp)) {
-                                        Text(entry.date.format(dayFormat).caption() +
-                                            if (entry.date.year != shown.today.year) " ${entry.date.year}" else "",
-                                            style = MaterialTheme.typography.titleSmall)
-                                        Text(entryCount(entry.entries.size), style = MaterialTheme.typography.bodySmall)
-                                    }
+                            items(otherDays, key = { it.date.toString() }) { entry ->
+                                CalendarPreviewLink(entry.date.format(dayFormat).caption() +
+                                    if (entry.date.year != displayed.today.year) " ${entry.date.year}" else "",
+                                    entryCount(entry.entries.size), Modifier.testTag("calendar_day_${entry.date}")) {
+                                    inspect(entry.date)
                                 }
                             }
                         }
@@ -270,7 +303,28 @@ internal fun ParishCalendarSheet(church: Parish, state: InternetScheduleState?, 
                 }
             }
         }
-        if (manual) ManualDatePicker(day, { manual = false }) { confirm(it, fromPicker = true) }
+        if (manual) ManualDatePicker(day, { leavePicker(null) }, confirmText = "Посмотреть") { leavePicker(it) }
+    }
+}
+
+@Composable
+private fun CalendarPreviewLink(title: String, detail: String, modifier: Modifier, inspect: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = inspect, shape = MaterialTheme.shapes.small, color = colors.surface,
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).semantics {
+            role = Role.Button
+            onClick(label = "Посмотреть день в календаре", action = null)
+        }) {
+        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = colors.primary)
+                // Only the preview may be abbreviated. The target day has the full source line.
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = colors.primary)
+        }
     }
 }
 
@@ -291,12 +345,12 @@ private fun CalendarNavigator(day: LocalDate, month: Boolean, onChange: (LocalDa
             color = if (month) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
             contentColor = if (month) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("calendar_$tag")
-                .semantics { onClick(label = "Выбрать дату вручную", action = null) }) {
+                .semantics { onClick(label = "Ввести дату для просмотра", action = null) }) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 val label = when {
                     month -> day.format(monthFormat).caption()
-                    large || standaloneDay -> day.format(dateFormat)
+                    large || standaloneDay -> day.format(spokenDateFormat).caption()
                     else -> day.format(dayFormat).caption()
                 }
                 Text(label, Modifier.weight(1f, fill = false).semantics {

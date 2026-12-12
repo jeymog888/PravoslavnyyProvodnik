@@ -197,15 +197,24 @@ internal fun ScheduleServiceRow(service: ParishService, tag: String, valid: Bool
                 Text(service.time, style = MaterialTheme.typography.titleMedium,
                     color = if (valid) colors.primary else colors.onSurfaceVariant)
             }
+            @Composable fun openIcon() {
+                if (enabled) Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp).testTag("${tag}_open"),
+                    tint = colors.primary)
+            }
             if (!large) start()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (large) start()
+                // Keep the affordance even at 200%, without narrowing the source title.
+                if (large) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    start()
+                    openIcon()
+                }
                 Text(serviceKindTitle(service.title) ?: service.title, style = MaterialTheme.typography.titleSmall)
                 serviceSourceTitle(service.title)?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
             }
-            if (enabled && !large) Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = colors.primary)
+            if (!large) openIcon()
         }
     }
 }

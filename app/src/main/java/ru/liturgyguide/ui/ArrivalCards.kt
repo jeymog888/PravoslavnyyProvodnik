@@ -31,6 +31,7 @@ import ru.liturgyguide.service.PublishedSchedule
 import ru.liturgyguide.service.ScheduleTime
 import ru.liturgyguide.service.schedule.InternetScheduleState
 import ru.liturgyguide.service.schedule.InternetScheduleStatus
+import ru.liturgyguide.service.schedule.ScheduleImportPhase
 import ru.liturgyguide.service.schedule.SchedulePublication
 import ru.liturgyguide.service.schedule.ScheduleSourceChangeBlock
 import ru.liturgyguide.service.schedule.ScheduleUrl
@@ -201,6 +202,13 @@ internal fun PartialScheduleNotice(sourceUrl: String?, onOpenSource: ((String) -
     }
 }
 
+internal fun scheduleProgressLabel(phase: ScheduleImportPhase?): String = when (phase) {
+    ScheduleImportPhase.FINDING_SITE -> "Ищем сайт храма"
+    ScheduleImportPhase.READING_DOCUMENT -> "Читаем расписание из документа"
+    ScheduleImportPhase.LOADING_PAGE -> "Проверяем страницу храма"
+    else -> "Обновляем расписание"
+}
+
 /** No data is not the same thing as no services. Keep the distinction visible beside the date. */
 internal fun scheduleEmptyDescription(state: InternetScheduleState?, hasWebsite: Boolean = true, church: Parish? = null,
     knownPartial: Boolean = false): String = when {
@@ -213,15 +221,15 @@ internal fun scheduleEmptyDescription(state: InternetScheduleState?, hasWebsite:
         else "Пока не удалось подтвердить, что расписание относится к этому храму. Можно повторить поиск. Тексты службы уже можно читать"
     knownPartial -> "Не все записи удалось прочитать. Проверьте выбранную дату на сайте храма"
     state?.status == InternetScheduleStatus.UNAVAILABLE -> if (hasWebsite)
-        "Не удалось обновить расписание. Попробуйте еще раз или посмотрите его на сайте"
-        else "Не удалось обновить расписание. Попробуйте еще раз. Тексты службы уже можно читать"
+        "Не удалось обновить расписание. Попробуйте ещё раз или посмотрите его на сайте."
+        else "Не удалось обновить расписание. Попробуйте ещё раз. Тексты службы уже можно читать."
     state?.status == InternetScheduleStatus.UNSUPPORTED -> if (hasWebsite)
         "Не удалось автоматически прочитать даты и время. Откройте источник по кнопке ниже"
         else "Не удалось прочитать расписание. Можно повторить поиск или перейти к текстам службы"
     state?.publication?.hasCurrentParserRevision == false -> "Обновите расписание, чтобы снова показать даты и время"
     state?.candidateSearchUnavailable == true && state.website.isBlank() && state.sourceUrl.isBlank() ->
         "Не удалось проверить источники расписания. Повторите поиск"
-    pendingSitesAreOnlyResult(state, church) -> "Проверьте название и адрес храма на найденном сайте"
+    pendingSitesAreOnlyResult(state, church) -> "Пока не удалось подтвердить, какой сайт принадлежит храму."
     state?.status == InternetScheduleStatus.NO_WEBSITE -> if (hasWebsite && church != null && scheduleSourceFor(church, state) != null)
         "На указанном сайте пока не нашли расписание. Можно повторить поиск или проверить сайт самостоятельно."
         else "Пока не нашли источник расписания. Если знаете сайт храма, укажите его"
@@ -255,7 +263,7 @@ internal fun scheduleEmptyTitle(state: InternetScheduleState?, hasPublication: B
     state?.publication?.hasCurrentParserRevision == false -> "Обновите расписание"
     knownPartial -> "Расписание прочитано не полностью"
     hasPublication -> "Нет записей на эту дату"
-    pendingSitesAreOnlyResult(state, church) -> "Найдены сайты для проверки"
+    pendingSitesAreOnlyResult(state, church) -> "Время служб пока неизвестно"
     else -> "Расписание пока не найдено"
 }
 
@@ -314,8 +322,10 @@ internal fun visibleScheduleCheckReceipt(state: InternetScheduleState?, timezone
 internal fun ScheduleCheckReceipt(state: InternetScheduleState?, timezone: String, modifier: Modifier = Modifier, church: Parish? = null,
     visibleService: ParishService? = null, now: Instant? = null, statusAlreadyShown: Boolean = false) {
     val result = visibleScheduleCheckReceipt(state, timezone, church, visibleService, now) ?: return
-    // Keep the exact retry time. Only the rejection that already has a visible heading is redundant.
-    val receipt = if (statusAlreadyShown && state?.publicationRejected == true) result.substringAfter('\n') else result
+    // The day already explains the failed verification. Preserve the exact time of the attempt.
+    val redundant = state?.publicationRejected == true || pendingSitesAreOnlyResult(state, church) ||
+        state?.sourceChangeBlock == ScheduleSourceChangeBlock.CONFLICT && state.sourceNeedsVerification && !state.sourceHasWithdrawals
+    val receipt = if (statusAlreadyShown && redundant) result.substringAfter('\n') else result
     Text(receipt, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite })

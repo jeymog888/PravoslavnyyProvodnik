@@ -5,6 +5,7 @@ import org.junit.Test
 import ru.liturgyguide.service.ParishRepository
 import ru.liturgyguide.service.SavedChurchRecord
 import ru.liturgyguide.ui.filterNearbyResults
+import ru.liturgyguide.ui.nearbyResultDetail
 import java.time.Instant
 
 class NearbyChurchChoicesTest {
@@ -36,6 +37,25 @@ class NearbyChurchChoicesTest {
         assertEquals(rows, filterNearbyResults(rows, "Собор"))
         assertEquals(rows, filterNearbyResults(rows, "Никольский Лесная"))
         assertTrue(filterNearbyResults(rows, "Часовня").isEmpty())
+    }
+
+    @Test fun visibleAddressAndSavedFieldsExplainOnlyOtherwiseInvisibleMatches() {
+        val church = place(5, 55.771)
+        val saved = SavedChurchRecord.create("Храм святого Фёдора", "Москва", "Лесная, 1", "Europe/Moscow",
+            55.771, point.longitude).asParish().copy(id = church.id, shortName = "Фёдоровская церковь")
+        val row = nearbyChurchChoices(point, 3000, listOf(church), listOf(saved)).single()
+        val address = "Москва · Садовая, 5"
+        fun detail(query: String, distance: String = "около 100 м") =
+            nearbyResultDetail(row, query, address, distance, setOf(saved.id))
+        for (query in listOf("", "собор", "садовая Москва", "5")) {
+            assertEquals("около 100 м · В избранном\n$address", detail(query))
+        }
+        assertEquals("$address\nВ избранном — Фёдоровская церковь", detail("ФЕДОРОВСКАЯ", ""))
+        assertEquals("около 100 м · $address\nВ избранном — Храм святого Фёдора", detail("святого Собор"))
+        assertEquals("$address\nВ избранном — Москва · Лесная, 1", detail("Лесная", ""))
+        assertEquals("$address\nВ избранном — Фёдоровская церковь · Москва · Лесная, 1",
+            detail("Лесная Фёдоровская", ""))
+        assertEquals("В избранном · $address", detail("", ""))
     }
 
     @Test fun hundredMetresFromTheNewCathedralRestoresFirstPlaceAfterASyntheticShift() {

@@ -37,6 +37,7 @@ import ru.liturgyguide.model.WorshipKind
 import ru.liturgyguide.service.book.ServiceBookSelection
 import ru.liturgyguide.service.schedule.InternetScheduleState
 import ru.liturgyguide.service.schedule.InternetScheduleStatus
+import ru.liturgyguide.service.schedule.ScheduleImportProgress
 import ru.liturgyguide.service.schedule.ScheduleTransport
 import ru.liturgyguide.service.schedule.visitSource
 import ru.liturgyguide.service.schedule.ScheduleUrl
@@ -80,6 +81,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     onSaveReading: ((LocalDate, PersonalReading?) -> Boolean)? = null,
     onReadChoice: ((LocalDate, WorshipKind, Boolean) -> Unit)? = null,
     contactCard: Parish? = null, visitTransport: ScheduleTransport? = null,
+    importProgress: ScheduleImportProgress? = null,
     requestedVisitDay: LocalDate? = null, onVisitDayShown: () -> Unit = {}) {
     val church = churches.firstOrNull { it.id == selectedId }
     var picker by rememberSaveable { mutableStateOf(false) }
@@ -547,6 +549,8 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                         val disputedDay = featured == null && schedule.next == null && guidance?.regular.isNullOrEmpty() &&
                             ownState != null && (ownState.publicationRejected || ownState.sourceHasWithdrawals ||
                             ownState.sourceNeedsVerification)
+                        val lookingForDay = guided && ownState?.loading == true && featured == null && schedule.next == null &&
+                            guidance?.regular.isNullOrEmpty() && !schedule.knownPartial && !schedule.yearInferred && !disputedDay
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 if (featured != null || !guided) Text(if (schedule.saved) "Сохранённое расписание" else "Расписание",
@@ -635,7 +639,16 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                             }
                         } else {
                             val source = scheduleSourceFor(church, ownState)
-                            Column(verticalArrangement = Arrangement.spacedBy(if (disputedDay) 6.dp else 12.dp)) {
+                            if (lookingForDay) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Text(scheduleProgressLabel(importProgress?.takeIf { it.parishId == church.id }?.phase),
+                                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("schedule_loading_summary")
+                                            .semantics { liveRegion = LiveRegionMode.Polite })
+                                }
+                                Text("Пока идёт поиск, можно открыть текст службы.", style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else Column(verticalArrangement = Arrangement.spacedBy(if (disputedDay) 6.dp else 12.dp)) {
                                 Text(if (!guidance?.regular.isNullOrEmpty()) "Проверить изменения на эту дату" else
                                     scheduleEmptyTitle(ownState, schedule.publication != null || church.schedule.isNotEmpty(), church, schedule.knownPartial),
                                     style = if (schedule.next == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
@@ -657,23 +670,30 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                             }
                             schedule.next?.let { offer -> UpcomingScheduleOffer(offer, "church", onOpenService, onOpenUrl,
                                 partialDescription = scheduleEmptyDescription(ownState, source != null, church, offer.knownPartial)) }
-                            if (guided && (!sourceSectionVisible || !showSourceDetails)) Button(onClick = ::checkTime, shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("church_clarify")) {
-                                Text(if (disputedDay || compactPending) "Где узнать время" else "Уточнить время")
-                            }
-                            if (onHere != null) ChurchObservationAction("church_recognize_now", onHere)
+                            if (guided && (!sourceSectionVisible || !showSourceDetails)) {
+                                val action = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("church_clarify")
+                                if ((lookingForDay || compactPending) && onHere != null) {
+                                    ChurchObservationAction("church_recognize_now", onHere)
+                                    TextButton(onClick = ::checkTime, modifier = action) { Text("Другие способы узнать время") }
+                                } else {
+                                    Button(onClick = ::checkTime, shape = MaterialTheme.shapes.small, modifier = action) {
+                                        Text(if (disputedDay || compactPending) "Где узнать время" else "Уточнить время")
+                                    }
+                                    if (onHere != null) ChurchObservationAction("church_recognize_now", onHere)
+                                }
+                            } else if (onHere != null) ChurchObservationAction("church_recognize_now", onHere)
                             if (!sourceSectionVisible) ChurchScheduleSourceActions(church, ownState,
                                 onRefreshSchedule.takeUnless { guided }, openSourceEditor.takeIf { onSetScheduleSource != null }, onOpenUrl,
                                 showSource = !schedule.knownPartial || schedule.sourceUrl == null, compact = guided)
                         }
-                        if (ownState?.loading == true) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (ownState?.loading == true && !lookingForDay) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             Text("Обновляем расписание", style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.testTag("schedule_loading_summary").semantics { liveRegion = LiveRegionMode.Polite })
                         }
                         if (guidance?.regular.isNullOrEmpty())
                             ScheduleCheckReceipt(ownState, church.timezone, Modifier.testTag("church_schedule_checked"), church, featured, now,
-                                statusAlreadyShown = disputedDay)
+                                statusAlreadyShown = disputedDay || compactPending)
                         if (onOpenService != null) ScheduleAgendaEntry(church, ownState, now, onOpenService, onOpenUrl, onSourceSearchInteraction)
                         if (guided && featured != null) {
                             TextButton(onClick = ::checkTime, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -839,12 +859,20 @@ internal fun churchScheduleNote(church: Parish, state: InternetScheduleState?, h
             state.publicationRejected && state.sourceNeedsVerification && state.sourceChangeBlock != ScheduleSourceChangeBlock.CONFLICT ->
                 return "Не удалось подтвердить, что прежнее расписание относится к этому храму. Сверьте название и адрес."
             !state.publicationRejected && state.sourceHasWithdrawals && historyShown -> return null
+            !state.publicationRejected && !state.sourceHasWithdrawals && state.sourceNeedsVerification &&
+                state.sourceChangeBlock == ScheduleSourceChangeBlock.CONFLICT && !knownPartial -> return null
             !state.publicationRejected && !state.sourceHasWithdrawals && !state.sourceNeedsVerification &&
                 canClarify && !knownPartial && hasSource && state.status == InternetScheduleStatus.UNSUPPORTED ->
                 return if (canImport) "На сайте не удалось прочитать время. Уточните его у прихода или выберите фото расписания."
                 else "На сайте не удалось прочитать время. Уточните его у прихода."
         }
     }
+    // When the receipt below already reports failure, give the visitor a next step.
+    if (state?.status == InternetScheduleStatus.UNAVAILABLE && !state.loading && !knownPartial &&
+        !state.publicationRejected && !state.sourceNeedsVerification && !state.sourceHasWithdrawals &&
+        state.sourceChangeBlock == ScheduleSourceChangeBlock.NONE && scheduleCheckReceipt(state, church.timezone, church) != null)
+        return if (hasSource) "Повторите поиск или посмотрите расписание на сайте храма."
+            else "Повторите поиск позже. Тексты службы уже можно читать."
     return scheduleEmptyDescription(state, hasSource, church, knownPartial)
 }
 

@@ -1089,6 +1089,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                     )
                     Screen.CHURCH -> ChurchScreen(
                         churches = churches, selectedId = church?.id, contactCard = contactCard,
+                        importProgress = scheduleImport,
                         personalReadings = personal.readings,
                         onSaveReading = { day, value -> savePersonal(Screen.CHURCH, day, value) },
                         onReadFromClue = { day, kind, evening, clue ->

@@ -13,7 +13,7 @@ on:
         default: false
         type: boolean
       visit_only:
-        description: "На эмуляторе проверить 9 классов визита, включая все 4 класса temple_only. При выборе обоих запускаются 9"
+        description: "Проверить храм, календарь, подсказки, возврат к чтению и фокус. Включает temple_only"
         required: false
         default: false
         type: boolean
@@ -33,7 +33,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Manual runs include cold emulator startup, IME checks and up to nine visit
+    # Manual runs include cold emulator startup, IME checks and selected visit
     # classes in the focused suite. Preserve the existing push/PR budget.
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 45 || 30 }}
     steps:

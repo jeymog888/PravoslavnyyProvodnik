@@ -150,11 +150,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
         if (reviewSources && church != null) churchSourceLink(scheduleSourceFor(church, ownState), null)?.host else null
     }
     val phase = importProgress?.takeIf { it.parishId == church?.id }?.phase
-    val loadingTitle = when (phase) {
-        ScheduleImportPhase.FINDING_SITE -> "Находим сайт храма"
-        ScheduleImportPhase.READING_DOCUMENT -> "Читаем расписание из документа"
-        else -> "Обновляем расписание"
-    }
+    val loadingTitle = scheduleProgressLabel(phase)
 
     @Composable fun ReviewOtherSites() {
         // The automatic search strip already owns its own review action and return point.
@@ -323,8 +319,8 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                             loading -> loadingTitle
                             ownState?.publicationRejected == true -> "Уточните время у прихода"
                             ownState?.sourceHasWithdrawals == true -> "В расписании есть изменения"
+                            ownState?.sourceChangeBlock == ScheduleSourceChangeBlock.CONFLICT -> "Сайт не подходит этому храму"
                             ownState?.sourceNeedsVerification == true -> "Нужно проверить источник"
-                            ownState?.sourceChangeBlock == ScheduleSourceChangeBlock.CONFLICT -> "Проверьте название и адрес"
                             ownState?.status == InternetScheduleStatus.UNAVAILABLE -> "Не удалось обновить расписание"
                             else -> "Точное время пока неизвестно"
                         }
@@ -397,6 +393,9 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                             }
                         } else {
                             val hasRule = !guidance?.regular.isNullOrEmpty()
+                            val conflict = ownState?.sourceChangeBlock == ScheduleSourceChangeBlock.CONFLICT &&
+                                !ownState.publicationRejected && !ownState.sourceHasWithdrawals && !loading
+                            if (conflict) ReviewOtherSites()
                             Text(if (hasRule) "Проверить изменения на эту дату" else
                                 scheduleEmptyTitle(ownState, schedule?.publication != null || church.schedule.isNotEmpty(), church, schedule?.knownPartial == true),
                                 style = if (schedule?.next == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
@@ -452,7 +451,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                                 }
                             }
                             posterImport?.invoke()
-                            ReviewOtherSites()
+                            if (!conflict) ReviewOtherSites()
                         }
                         if (onOpenService != null && onOpenScheduleUrl != null)
                             ScheduleAgendaEntry(church, ownState, now, onOpenService, onOpenScheduleUrl, onSourceSearchInteraction)

@@ -188,6 +188,9 @@ class NearbyLocationFlowTest {
         compose.runOnIdle { gateway.emit(gateway.fix(1500f).copy(latitude = 55.76)) }
         compose.waitForIdle()
         compose.onNodeWithTag("discovery_order").assertTextContains("примерно", substring = true)
+        compose.onNodeWithTag("discovery_nearby_notice")
+            .assertTextContains("православный ли это храм", substring = true)
+        compose.onNodeWithTag("discovery_name_filter").assertTextContains("Найти в этом списке")
         compose.onNodeWithTag("discovery_church_osm:way:91").assertIsDisplayed()
         compose.onNode(hasTestTag("discovery_church_osm:way:91") and hasText("около", substring = true)).assertDoesNotExist()
         captureReadingScreen("86-nearby-approximate")
@@ -203,6 +206,8 @@ class NearbyLocationFlowTest {
         compose.waitForIdle()
         val pin = compose.onNodeWithTag("discovery_saved_${saved.id}").assertIsDisplayed()
             .assertTextContains("около 100 м", substring = true).assertTextContains("Сохранён", substring = true)
+            .assertTextContains("около 100 м · Сохранён\nМосква · Садовая, 7")
+        compose.onNodeWithText(other.shortName, substring = true).assertDoesNotExist()
         val second = compose.onNodeWithTag("discovery_church_osm:way:91").assertIsDisplayed()
             .assertTextContains("около 300 м", substring = true)
         assertTrue(pin.getUnclippedBoundsInRoot().top < second.getUnclippedBoundsInRoot().top)
@@ -218,6 +223,8 @@ class NearbyLocationFlowTest {
         second.assertDoesNotExist()
         val matched = compose.onNodeWithTag("discovery_church_${other.id}").assertIsDisplayed()
             .assertTextContains(names.first()).assertTextContains("В избранном", substring = true)
+            .assertTextContains("В избранном — ${other.shortName}", substring = true)
+            .assertTextContains(other.address, substring = true)
         captureReadingScreen("88-nearby-filter")
         matched.performClick()
         compose.runOnIdle {

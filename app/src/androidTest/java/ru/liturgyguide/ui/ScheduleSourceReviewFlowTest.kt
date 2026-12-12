@@ -148,7 +148,7 @@ class ScheduleSourceReviewFlowTest(private val dark: Boolean) {
         } }
         reveal("main_content", "today_review_schedule_sources").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("today_schedule_checked").assertTextEquals(
-            "Найдены сайты, ожидается проверка\nПопытка обновления: 13 ноября 2026, 09:01:00")
+            "Попытка обновления: 13 ноября 2026, 09:01:00")
         capture("main_content", "today-review")
         compose.onNodeWithTag("today_review_schedule_sources").performClick()
         compose.waitForIdle()

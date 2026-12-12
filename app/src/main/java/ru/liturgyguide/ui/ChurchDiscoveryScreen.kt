@@ -559,7 +559,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NearbyHeading(result, state.busy == null) { startNearby(refine = true) }
                         if (result.rows.size > 5 || nameFilter.isNotBlank())
-                            ResultFilter(nameFilter) { nameFilter = it }
+                            ResultFilter(nameFilter, nearby = true) { nameFilter = it }
                     }
                 }
                 if (filtered.isEmpty()) item(key = "nearby_empty") {
@@ -579,11 +579,6 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                     val saved = row.saved
                     val place = row.place
                     val group = saved?.discoveryGroup(favorites)
-                    val marker = when (group) {
-                        DiscoveryGroup.FAVORITES -> "В избранном"
-                        DiscoveryGroup.SAVED -> "Сохранён"
-                        else -> ""
-                    }
                     val icon = when (group) {
                         DiscoveryGroup.FAVORITES -> Icons.Default.Star
                         DiscoveryGroup.SAVED -> Icons.Outlined.Bookmark
@@ -592,7 +587,7 @@ fun ChurchDiscoveryScreen(discovery: PlaceDiscovery, onBack: () -> Unit,
                     val distance = if (result.precisePermission && !result.previousLocation)
                         nearbyDistanceLabel(row.distanceMeters, result.accuracy) else ""
                     val address = if (place != null) labels.getValue(place.id) else churchAddressLine(requireNotNull(saved))
-                    val detail = listOf(distance, marker, address).filter(String::isNotBlank).joinToString(" · ")
+                    val detail = nearbyResultDetail(row, nameFilter, address, distance, favorites)
                     if (place != null) DiscoveryChurchRow(place, detail, "discovery_church_${place.id}",
                         place.address.isBlank() || names.getValue(row.title.trim().lowercase(Locale.ROOT)) > 1, onOpenUrl,
                         onChoose = {
@@ -765,7 +760,7 @@ private fun NearbyHeading(result: NearbyResult, idle: Boolean, refine: () -> Uni
     }
     if (map != null) {
         val source = when (map.provider) {
-            DiscoveryProvider.PHOTON -> "Поиск по названию, список может быть неполным. Сверьте название и адрес православного храма."
+            DiscoveryProvider.PHOTON -> "На карте список может быть неполным. Сверьте адрес и уточните, православный ли это храм."
             DiscoveryProvider.LOCAL_CATALOG -> "В каталоге могут быть не все храмы. Сверьте адрес."
             DiscoveryProvider.VK_MAPS -> "На карте могут быть не все храмы. Сверьте адрес."
         }
@@ -780,11 +775,12 @@ private fun NearbyHeading(result: NearbyResult, idle: Boolean, refine: () -> Uni
 }
 
 @Composable
-private fun ResultFilter(query: String, onChange: (String) -> Unit) {
+private fun ResultFilter(query: String, nearby: Boolean = false, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(query, { onChange(it.take(160)) },
-        label = { Text("В этом списке") }, placeholder = { Text("Храм или улица") }, singleLine = true,
+        label = { Text(if (nearby) "Найти в этом списке" else "В этом списке") },
+        placeholder = { Text("Храм или улица") }, singleLine = true,
         shape = MaterialTheme.shapes.medium,
         trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) {
             Icon(Icons.Default.Close, "Очистить фильтр")
@@ -843,14 +839,57 @@ private fun DiscoveryRow(title: String, subtitle: String, tag: String, icon: Ima
 
 private val churchWordSeparator = Regex("[^\\p{L}\\p{N}]+")
 
+private fun String.nearbyKey() = lowercase(Locale.ROOT).replace('ё', 'е')
+private fun nearbyWords(query: String) = query.nearbyKey().split(churchWordSeparator).filter(String::isNotBlank)
+
+/** When the map uses a different name, reveal only the saved fields that explain a match.
+ * The map address remains visible, including when a saved address differs from it. */
+internal fun nearbyResultDetail(row: NearbyChurchChoice, query: String, address: String,
+    distance: String, favorites: Set<String>): String {
+    val saved = row.saved
+    val group = saved?.discoveryGroup(favorites)
+    if (saved != null && query.isNotBlank()) {
+        val visible = "${row.title} $address".nearbyKey()
+        val missing = nearbyWords(query).filterNot(visible::contains).toMutableSet()
+        if (missing.isNotEmpty()) {
+            val names = listOf(saved.shortName, saved.name).distinct()
+                .sortedByDescending { missing.count(it.nearbyKey()::contains) }
+            val matches = buildList {
+                for (value in names + churchAddressLine(saved)) {
+                    if (missing.removeAll(value.nearbyKey()::contains)) add(value)
+                    if (missing.isEmpty()) break
+                }
+            }
+            if (matches.isNotEmpty()) {
+                val origin = when (group) {
+                    DiscoveryGroup.FAVORITES -> "В избранном"
+                    DiscoveryGroup.SAVED -> "В сохранённых"
+                    else -> "В каталоге"
+                }
+                val location = listOf(distance, address).filter(String::isNotBlank).joinToString(" · ")
+                return listOf(location, origin + " — " + matches.joinToString(" · "))
+                    .filter(String::isNotBlank).joinToString("\n")
+            }
+        }
+    }
+    val marker = when (group) {
+        DiscoveryGroup.FAVORITES -> "В избранном"
+        DiscoveryGroup.SAVED -> "Сохранён"
+        else -> ""
+    }
+    val summary = listOf(distance, marker).filter(String::isNotBlank).joinToString(" · ")
+    val separator = if (distance.isNotBlank() && marker.isNotBlank()) "\n" else " · "
+    return listOf(summary, address).filter(String::isNotBlank).joinToString(separator)
+}
+
 /** A known building can have different names on the map and in a personal card. */
 internal fun filterNearbyResults(rows: List<NearbyChurchChoice>, query: String): List<NearbyChurchChoice> {
-    val words = query.lowercase(Locale.ROOT).replace('ё', 'е').split(churchWordSeparator).filter(String::isNotBlank)
+    val words = nearbyWords(query)
     if (words.isEmpty()) return rows
     return rows.filter { row ->
         val text = listOfNotNull(row.place?.name, row.place?.city, row.place?.address, row.place?.region,
             row.saved?.name, row.saved?.shortName, row.saved?.city, row.saved?.address)
-            .joinToString(" ").lowercase(Locale.ROOT).replace('ё', 'е')
+            .joinToString(" ").nearbyKey()
         words.all(text::contains)
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -75,7 +76,9 @@ class ParishCalendarFlowTest {
         if (gridVisible()) compose.onNodeWithTag("calendar_day_2026-12-30").performClick()
         else visible("calendar_next_day").performClick()
         visible("calendar_gap").assertTextContains("Это не значит, что служб не будет.", substring = true)
-        val next = visible("calendar_nearest").assertTextContains("1 января 2027 · 09:30")
+        val next = visible("calendar_nearest").assertTextContains("Посмотреть 1 января 2027")
+            .assertTextContains("09:30 · Литургия")
+        visible("calendar_apply").assertTextEquals("Выбрать 30 декабря")
         compose.onNodeWithTag(row(future)).assertDoesNotExist()
         captureReadingScreen("90-calendar-gap")
         next.performClick()
@@ -100,14 +103,17 @@ class ParishCalendarFlowTest {
         visible("schedule_calendar", "church_content").performClick()
         compose.onNodeWithTag("calendar_grid").assertDoesNotExist()
         visible("calendar_day_2027-01-01").assertHeightIsAtLeast(48.dp).assertTextContains("1 запись").performClick()
-        visible(row(future)).assertTextContains("Литургия").assertHeightIsAtLeast(48.dp)
+        val service = visible(row(future)).assertTextContains("Литургия").assertHeightIsAtLeast(48.dp)
+        assertEquals("Перейти к тексту", service.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        compose.onNodeWithTag(row(future) + "_open", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("calendar_day_2027-01-01").assertDoesNotExist()
         compose.waitForIdle()
         captureReadingScreen("91-calendar-large")
         compose.onNodeWithTag("calendar_close").assertHeightIsAtLeast(48.dp).performClick()
         visible("schedule_today", "church_content").assertIsSelected()
         visible("schedule_calendar", "church_content").performClick()
         visible("calendar_day_2027-01-01").performClick()
-        visible("calendar_apply").assertHeightIsAtLeast(48.dp).performClick()
+        visible("calendar_apply").assertTextEquals("Выбрать 1 января 2027").assertHeightIsAtLeast(48.dp).performClick()
         visible("schedule_calendar", "church_content").assertIsSelected().assertTextContains("1 января 2027")
         visible("church_service_time", "church_content").assertTextEquals("09:30")
         compose.runOnIdle { assertTrue(opened.isEmpty()) }
@@ -168,14 +174,96 @@ class ParishCalendarFlowTest {
             behindDialog()
             assertTrue(opened.isEmpty())
         }
-        val confirm = tapOf(compose.onNodeWithTag("calendar_manual_confirm"))
+        val confirm = tapOf(compose.onNodeWithTag("calendar_manual_confirm").assertTextEquals("Посмотреть"))
         compose.runOnIdle {
             confirm()
             behindDialog()
-            assertEquals(listOf(today, today), chosen)
+            assertEquals(listOf(today), chosen)
             assertTrue(opened.isEmpty())
         }
+        visible("calendar_apply").assertTextEquals("Выбрать 29 декабря").performClick()
+        compose.runOnIdle { assertEquals(listOf(today, today), chosen) }
         compose.onNodeWithTag("parish_calendar").assertDoesNotExist()
+    }
+
+    @Test fun revisitingTheSameDayNeverReactivatesOldReadPreviewOrApplyActions() {
+        val chosen = mutableListOf<LocalDate>()
+        compose.setContent { GuideTheme(false) {
+            ServiceDays(today, today, "test", { true }, church, ready, now,
+                onOpenService = { opened += it }) { chosen += it }
+        } }
+        compose.onNodeWithTag("test_calendar").performClick()
+        val oldRead = tapOf(visible(row(morning)))
+        val oldApply = tapOf(visible("calendar_apply"))
+        visible("calendar_next_day").performClick()
+        val oldPreview = tapOf(visible("calendar_nearest"))
+        visible("calendar_prev_day").performClick()
+        visible(row(morning)).assertExists()
+        compose.runOnIdle {
+            oldApply()
+            oldRead()
+            assertTrue(chosen.isEmpty())
+            assertTrue(opened.isEmpty())
+        }
+        visible("calendar_next_day").performClick()
+        compose.runOnIdle { oldPreview() }
+        visible("calendar_apply").assertTextEquals("Выбрать 30 декабря")
+        visible("calendar_nearest").performClick()
+        visible(row(future)).performClick()
+        compose.runOnIdle {
+            assertTrue(chosen.isEmpty())
+            assertEquals(listOf(future), opened)
+        }
+    }
+
+    @Test fun incompletePublicationPreviewsOneKnownDayAndPreservesTheFullSourceLineAtDoubleSize() {
+        val long = future.copy(title = "Божественная литургия в нижнем храме в честь Рождества Христова")
+        val event = InternetService(long.date, long.time, long.title, long.kind)
+        val partial = ready.copy(publication = publication.copy(knownPartial = true, events = listOf(event, event)))
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                GuideTheme(true) {
+                    ServiceDays(today, today, "test", { true }, church, partial, now,
+                        onOpenService = { opened += it }) { fail("Preview must not change the page date") }
+                }
+            }
+        }
+        compose.onNodeWithTag("test_calendar").performClick()
+        visible("calendar_notice").onChild().assertTextContains("Часть записей не удалось прочитать.")
+        visible("calendar_gap").assertTextContains("Это не значит, что служб не будет.", substring = true)
+        visible("calendar_apply").assertTextEquals("Выбрать 29 декабря")
+        compose.onNodeWithTag("calendar_day_2027-01-01").assertDoesNotExist()
+        visible("calendar_nearest").assertTextContains("Посмотреть 1 января 2027")
+            .assertTextContains("09:30 · Литургия").performClick()
+        compose.runOnIdle { assertTrue(opened.isEmpty()) }
+        val service = visible(row(long)).assertTextContains(long.title)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText(long.title) and hasAnyAncestor(hasTestTag(row(long))), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        assertFalse(layouts.single().hasVisualOverflow)
+        assertEquals(2f, layouts.single().layoutInput.density.fontScale, .001f)
+        service.performClick()
+        compose.runOnIdle { assertEquals(listOf(long), opened) }
+    }
+
+    @Test fun noPublishedDaysAllowsChoosingADateWithoutSuggestingAnOccurrence() {
+        val chosen = mutableListOf<LocalDate>()
+        compose.setContent { GuideTheme(false) {
+            ServiceDays(today, today, "test", { true }, church, null, now,
+                onOpenService = { fail("There is no service to open") }) { chosen += it }
+        } }
+        compose.onNodeWithTag("test_calendar").performClick()
+        visible("calendar_next_day").performClick()
+        visible("calendar_notice").onChild().assertTextContains("Расписание пока не найдено.", substring = true)
+        compose.onNodeWithTag("calendar_nearest").assertDoesNotExist()
+        compose.onNodeWithTag("calendar_gap").assertDoesNotExist()
+        val apply = tapOf(visible("calendar_apply").assertTextEquals("Выбрать 30 декабря"))
+        compose.runOnIdle {
+            apply()
+            apply()
+            assertEquals(listOf(today.plusDays(1)), chosen)
+        }
     }
 
     @Test fun closingTheAgendaAlsoRevokesItsSourceAndServiceBeforeDisposal() {
@@ -215,7 +303,10 @@ class ParishCalendarFlowTest {
         compose.onNodeWithTag("calendar_manual_cancel").performClick()
         compose.runOnIdle { assertTrue(chosen.isEmpty()) }
         visible("calendar_day").performClick()
-        compose.onNodeWithTag("calendar_manual_confirm").performClick()
+        compose.onNodeWithTag("calendar_manual_confirm").assertTextEquals("Посмотреть").performClick()
+        visible("calendar_gap").assertExists()
+        compose.runOnIdle { assertTrue(chosen.isEmpty()) }
+        visible("calendar_apply").assertTextEquals("Выбрать 30 декабря").performClick()
         compose.runOnIdle { assertEquals(listOf(today.plusDays(1)), chosen) }
         compose.onNodeWithTag("parish_calendar").assertDoesNotExist()
     }

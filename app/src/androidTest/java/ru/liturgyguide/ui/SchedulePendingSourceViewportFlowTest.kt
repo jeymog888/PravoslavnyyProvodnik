@@ -79,7 +79,7 @@ class SchedulePendingSourceViewportFlowTest(private val width: Int, private val 
         capture("after-production-review-before-test-scroll")
         recordActionLayout("open_candidate_${candidate.id}", "Открыть сайт")
         recordActionLayout("confirm_candidate_${candidate.id}", "Выбрать сайт")
-        context.assertTextEquals("Сайт еще не выбран. Сверьте храм и адрес")
+        context.assertTextEquals("Сайт ещё не выбран. Сверьте храм и адрес")
         whole("pending context", context, viewport); whole("full name", name, viewport)
         whole("full address", address, viewport); whole("first Open", open, viewport)
         assertFullText("name", name, candidate.name); assertFullText("address", address, candidate.address)

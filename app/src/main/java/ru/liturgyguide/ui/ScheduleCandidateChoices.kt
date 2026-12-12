@@ -37,7 +37,7 @@ internal fun ScheduleSourceSummary(groups: List<ScheduleCandidateGroup>, state: 
         blocked -> "Сведения об источниках расходятся. Не полагайтесь на неподтверждённое время."
         chosen -> "Здесь можно проверить, откуда взято расписание, и сверить адрес храма."
         state.loading -> "Проверяем, какие сайты относятся к этому храму."
-        else -> "Не удалось подтвердить сайт храма. Если вы знаете его адрес, помогите сверить данные."
+        else -> "Если знакомы с храмом, можно сверить его адрес на найденных сайтах."
     }
     Column(Modifier.fillMaxWidth().testTag("church_sources_summary"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(message, style = MaterialTheme.typography.bodyMedium,
@@ -80,7 +80,7 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
 
     Column(Modifier.fillMaxWidth().testTag("schedule_candidate_choices"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val canConfirm = groups.any { it.confirmationCandidate != null && !it.blockedByHistory }
-        if (compactPending) Text(if (canConfirm) "Сверьте храм и адрес перед выбором сайта"
+        if (compactPending) Text(if (canConfirm) "Сайт ещё не выбран. Сверьте храм и адрес"
             else "Можно открыть сайт и сверить адрес. Источник пока не подтверждён.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("schedule_pending_context"))
         else {
@@ -142,6 +142,8 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("open_candidate_${row.id}")) {
                         Text("Открыть сайт")
                     }
+                    // Show exactly which URL will be accepted, even when two cards share an address.
+                    if (compactPending) sourceMetadata()
                     group.confirmationCandidate?.let { candidate ->
                         // Composition identity only. The complete live candidate stays in the action below.
                         key(owner, candidate.copy(checkedAt = "")) {
@@ -154,7 +156,6 @@ internal fun ScheduleCandidateChoices(church: Parish, state: InternetScheduleSta
                             Text(if (state.loading) "Проверяем источник" else "Выбрать сайт")
                         }
                     } }
-                    if (compactPending) sourceMetadata()
                     TextButton(onClick = { expanded = !expanded },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("source_details_${row.id}")
                             .semantics { stateDescription = if (expanded) "Развернуто" else "Свернуто" }) {

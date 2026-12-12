@@ -133,8 +133,8 @@ class ScheduleCandidatePresentationTest {
 
     @Test fun pendingCopyAndReceiptAgreeAndDoNotClaimPublication() {
         val input = state(row(), row("second_index"))
-        assertEquals("Найдены сайты для проверки", scheduleEmptyTitle(input, false))
-        assertEquals("Проверьте название и адрес храма на найденном сайте", scheduleEmptyDescription(input, false))
+        assertEquals("Время служб пока неизвестно", scheduleEmptyTitle(input, false))
+        assertEquals("Пока не удалось подтвердить, какой сайт принадлежит храму.", scheduleEmptyDescription(input, false))
         val receipt = requireNotNull(scheduleCheckReceipt(input, church.timezone))
         assertTrue(receipt.startsWith("Найдены сайты, ожидается проверка"))
         assertFalse(receipt.contains("не найден")); assertFalse(receipt.contains("Расписание получено"))

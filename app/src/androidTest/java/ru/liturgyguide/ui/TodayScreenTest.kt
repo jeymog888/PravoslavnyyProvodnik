@@ -172,7 +172,7 @@ class TodayScreenTest {
         scrollTo("typical_schedule").assertTextContains("типовой порядок", substring = true)
         compose.onNodeWithTag("open_service_book").assertDoesNotExist()
         scrollTo("today_refresh_schedule").performClick()
-        scrollTo("today_schedule_loading").assertTextEquals("Находим сайт храма")
+        scrollTo("today_schedule_loading").assertTextEquals("Ищем сайт храма")
         compose.onNodeWithTag("today_refresh_schedule").assertDoesNotExist()
         // At 13:00 local time there is no basis for automatically suggesting a liturgy.
         scrollTo("today_correct_service").assertTextEquals("Подобрать текст").assertIsEnabled()
@@ -195,7 +195,7 @@ class TodayScreenTest {
         val opened = mutableListOf<Request>()
         launch(parish, Instant.parse("2026-11-11T06:00:00Z"), opened, schedule = { state },
             progress = ScheduleImportProgress(parish.id, ScheduleImportPhase.FINDING_SITE))
-        scrollTo("today_schedule_loading").assertTextEquals("Находим сайт храма")
+        scrollTo("today_schedule_loading").assertTextEquals("Ищем сайт храма")
         compose.onNodeWithTag("today_refresh_schedule").assertDoesNotExist()
         scrollTo("today_reading_suggestion").assertTextEquals("Литургия")
         scrollTo("start_guide").assertTextEquals("Открыть текст").assertIsEnabled().performClick()

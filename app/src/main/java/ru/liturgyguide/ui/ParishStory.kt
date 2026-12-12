@@ -52,7 +52,7 @@ internal fun ParishStoryText(story: ParishStory) {
     }
     Text(story.text, Modifier.testTag("visit_story_text"), style = MaterialTheme.typography.bodyLarge)
     when (story.scope) {
-        ParishStory.Scope.NAME -> Text("Это подсказка по названию. О самом храме можно расспросить прихожан.",
+        ParishStory.Scope.NAME -> Text("Так можно понять название. Об истории именно этого храма спросите у прихожан.",
             Modifier.testTag("visit_story_by_name"), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         ParishStory.Scope.GENERAL -> Surface(shape = MaterialTheme.shapes.medium, color = colors.primaryContainer) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

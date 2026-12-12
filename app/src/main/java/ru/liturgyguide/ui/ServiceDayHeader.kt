@@ -147,13 +147,14 @@ internal fun ServiceDays(today: LocalDate, selected: LocalDate, tag: String, int
         }
         if (church != null && now != null) {
             ParishCalendarSheet(church, state, now, selected, interact, onOpenService, dismiss, confirm)
-        } else ManualDatePicker(selected, dismiss, confirm)
+        } else ManualDatePicker(selected, dismiss, choose = confirm)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ManualDatePicker(selected: LocalDate, dismiss: () -> Unit, choose: (LocalDate) -> Unit) {
+internal fun ManualDatePicker(selected: LocalDate, dismiss: () -> Unit, confirmText: String = "Выбрать",
+    choose: (LocalDate) -> Unit) {
     val picker = rememberDatePickerState(
         initialSelectedDateMillis = selected.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         yearRange = parishCalendarYears,
@@ -164,7 +165,7 @@ internal fun ManualDatePicker(selected: LocalDate, dismiss: () -> Unit, choose: 
                 picker.selectedDateMillis?.let { millis ->
                     choose(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
                 }
-            }, modifier = Modifier.testTag("calendar_manual_confirm")) { Text("Выбрать") }
+            }, modifier = Modifier.testTag("calendar_manual_confirm")) { Text(confirmText) }
         },
         dismissButton = {
             TextButton(onClick = dismiss, modifier = Modifier.testTag("calendar_manual_cancel")) { Text("Отмена") }

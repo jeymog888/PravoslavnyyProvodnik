@@ -94,7 +94,7 @@ class ChurchSearchUxTest {
         var stable = android.os.SystemClock.uptimeMillis()
         compose.waitUntil(5_000) {
             val current = target.getBoundsInRoot()
-            if (current != bounds || current.height < 48.dp) {
+            if (current != bounds || (current.bottom - current.top) < 48.dp) {
                 bounds = current
                 stable = android.os.SystemClock.uptimeMillis()
             }

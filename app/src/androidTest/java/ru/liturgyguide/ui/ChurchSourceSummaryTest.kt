@@ -64,6 +64,8 @@ class ChurchSourceSummaryTest {
         compose.onNodeWithTag("schedule_candidate_choices").assertDoesNotExist()
         compose.onNodeWithTag("church_service_time").assertDoesNotExist()
         reach("review_schedule_sources").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("church_schedule_empty").assertTextEquals("Время служб пока неизвестно")
+        compose.onNodeWithTag("church_schedule_checked").assertTextEquals("Попытка обновления: 13 ноября 2026, 09:01:00")
         captureReadingScreen("94-visit-summary")
         reach("church_recognize_now").performClick()
         compose.onNodeWithTag("reading_help").assertIsDisplayed()
@@ -84,6 +86,9 @@ class ChurchSourceSummaryTest {
             assertTrue(confirmed.isEmpty())
         }
         reach("confirm_candidate_${first.id}").assertHeightIsAtLeast(56.dp)
+        val source = compose.onNodeWithTag("schedule_candidate_url_${first.id}").assertTextEquals(first.sourceUrl)
+        assertTrue(source.getUnclippedBoundsInRoot().bottom <=
+            compose.onNodeWithTag("confirm_candidate_${first.id}").getUnclippedBoundsInRoot().top)
         captureReadingScreen("95-visit-review")
         reach("confirm_candidate_${first.id}").performClick()
         reach("hide_schedule_sources").performClick()
@@ -96,7 +101,8 @@ class ChurchSourceSummaryTest {
         schedule = InternetScheduleState(church.id, loading = true)
         start(dark = true)
         reach("refresh_schedule").assertIsNotEnabled()
-        reach("schedule_loading_summary")
+        reach("schedule_loading_summary").assertTextEquals("Обновляем расписание")
+        compose.onNodeWithText("Ищем расписание").assertDoesNotExist()
         captureReadingScreen("96-visit-checking")
         reach("church_recognize_now").performClick()
         compose.onNodeWithTag("reading_help").assertIsDisplayed()

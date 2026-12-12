@@ -85,7 +85,7 @@ class TodayArrivalPriorityTest {
         state.value = InternetScheduleState(church.id, loading = true)
         launch()
         val progress = compose.onNodeWithTag("today_schedule_loading").assertIsDisplayed()
-            .assertTextEquals("Находим сайт храма")
+            .assertTextEquals("Ищем сайт храма")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         val ask = compose.onNodeWithTag("today_correct_service").assertIsDisplayed().assertIsEnabled()
             .assertTextEquals("Узнать службу").assertHeightIsAtLeast(56.dp)
@@ -158,6 +158,9 @@ class TodayArrivalPriorityTest {
         compose.onNodeWithTag("today_schedule_empty").assertTextEquals("Нужно уточнить расписание")
         assertTrue(notice.getUnclippedBoundsInRoot().bottom <
             compose.onNodeWithTag("today_review_schedule_sources").getUnclippedBoundsInRoot().top)
+        assertTrue(compose.onNodeWithTag("today_review_schedule_sources").getUnclippedBoundsInRoot().bottom <=
+            compose.onNodeWithTag("today_schedule_empty").getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("Можно проверить на сайте", substring = true).assertDoesNotExist()
         captureReadingScreen("99-assist-conflict")
         show("today_review_schedule_sources").assertIsEnabled()
         compose.runOnIdle {
