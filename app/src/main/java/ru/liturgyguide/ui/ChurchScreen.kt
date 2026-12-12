@@ -280,7 +280,10 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     val hasPersonalCard = personalStart != null
     // Keep saved choices and sourced weekly times close to the date. A guess must not
     // push the publication status or a way of checking it below a long reading card.
-    val readingBeforeSchedule = readingFirst && (!guided || hasPersonalCard || !guidance?.regular.isNullOrEmpty())
+    // On another day this is a date-specific manual chooser, never a guess.
+    // Keep its position stable as the loading panel turns into an empty result.
+    val readingBeforeSchedule = readingFirst &&
+        (!guided || date != currentDate || hasPersonalCard || !guidance?.regular.isNullOrEmpty())
     var visit by rememberSaveable(sourceReviewOwner) { mutableStateOf(false) }
     var clarify by rememberSaveable(sourceReviewOwner, date.toString()) { mutableStateOf(false) }
     val contactOwner = remember(contactCard) { contactCard?.let(ScheduleEntityIdentity::fingerprint) }
@@ -361,10 +364,10 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
             keepFull = retainedReadingControls != null)
     }
     val hasReadingCard = readingEntry != ChurchReadingEntry.NONE
-    val scheduleItemIndex = (if (showBack) 0 else 1) + 2 +
-        (if (readingBeforeSchedule) (if (hasPersonalCard) 1 else 0) + (if (hasReadingCard) 1 else 0) else 0)
-    // Sources are the next stable item, independent of the selected date or featured service.
-    val reviewItemIndex = scheduleItemIndex + if (sourceSectionVisible) 1 else 0
+    val firstDayItem = (if (showBack) 0 else 1) + 2
+    val readingItems = (if (hasPersonalCard) 1 else 0) + (if (hasReadingCard) 1 else 0)
+    val scheduleItemIndex = firstDayItem + if (readingBeforeSchedule) readingItems else 0
+    val reviewItemIndex = if (sourceSectionVisible) firstDayItem + 1 + readingItems else scheduleItemIndex
     val currentReviewItemIndex by rememberUpdatedState(reviewItemIndex)
     val reviewScope = key(sourceReviewOwner, sourceSearchViewKey) { rememberCoroutineScope() }
 
@@ -373,7 +376,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
     LaunchedEffect(revealChoice, personalStart, readingBeforeSchedule, reviewItemIndex) {
         val saved = revealChoice ?: return@LaunchedEffect
         if (saved != personalStart) return@LaunchedEffect
-        val personalIndex = if (readingBeforeSchedule) (if (showBack) 0 else 1) + 2 else reviewItemIndex + 1
+        val personalIndex = if (readingBeforeSchedule) firstDayItem else scheduleItemIndex + 1
         listState.scrollToItem(personalIndex)
         revealChoice = null
     }
@@ -701,6 +704,12 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                         } else if (!guided && !sourceSectionVisible) posterImport?.invoke()
                     }
                 }
+                // Secondary sites can grow after an automatic lookup. Keep them below the
+                // reader so a new candidate cannot push the current line out of the viewport.
+                if (!readingBeforeSchedule) {
+                    personalItem()
+                    readingItem()
+                }
                 if (sourceSectionVisible && ownState != null) item(key = "church_schedule_sources") {
                     val sourceContent: @Composable ColumnScope.() -> Unit = content@{
                         val ownerIdentity = ScheduleEntityIdentity.fingerprint(requireNotNull(sourceChurch))
@@ -745,10 +754,6 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                     if (compactPending && showSourceDetails) Column(Modifier.fillMaxWidth().testTag("church_sources_card"),
                         verticalArrangement = Arrangement.spacedBy(16.dp), content = sourceContent)
                     else ArrivalCard(Modifier.testTag("church_sources_card"), content = sourceContent)
-                }
-                if (!readingBeforeSchedule) {
-                    personalItem()
-                    readingItem()
                 }
                 if (entries.isEmpty() && guidance?.regular.isNullOrEmpty()) item(key = "church_typical") { TypicalScheduleContent(date) }
                 item(key = "church_information") {

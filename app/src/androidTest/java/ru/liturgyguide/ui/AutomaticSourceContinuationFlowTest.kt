@@ -91,7 +91,7 @@ class AutomaticSourceContinuationFlowTest(private val dark: Boolean, private val
     }
     private fun redacted(url: String) = url.replace(Regex("([?&]token=)[^&]*"), "$1REDACTED")
 
-    private inner class Case(val label: String) {
+    private inner class Case(val label: String, initial: Instant = Instant.parse("2026-11-14T10:00:00Z")) {
         val id = "$runId-$label-${UUID.randomUUID()}"
         private val ownedJobs = mutableSetOf<Job>()
         private var closing = false
@@ -163,7 +163,7 @@ class AutomaticSourceContinuationFlowTest(private val dark: Boolean, private val
         val frameProofs = CopyOnWriteArrayList<Map<String, Any?>>()
         val frameHandoff = CopyOnWriteArrayList<Map<String, Any?>>()
         var partialFailure = false
-        private val instant = AtomicReference(Instant.parse("2026-11-14T10:00:00Z"))
+        private val instant = AtomicReference(initial)
         val renderClock = mutableStateOf<Clock>(Clock.fixed(instant.get(), ZoneOffset.UTC))
         private val providerClock = object : Clock() {
             override fun instant(): Instant = instant.get()
@@ -511,11 +511,16 @@ class AutomaticSourceContinuationFlowTest(private val dark: Boolean, private val
     }
 
     @Test fun openingABookOrGenericBackLeavesTheViewingFamilyAndCannotCommitLateSuggestions() {
-        val case = Case("book-or-back")
+        // A direct reading is offered at 09:00 parish time. At 13:00, check the
+        // chooser separately so opening it cannot hide a missed book cancellation.
+        val case = Case("book-or-back", Instant.parse("2026-11-14T06:00:00Z"))
         mount(case); enterBeforeDelivery(case); startAfterActualDraw(case)
         val raw = case.raw()
         if (churchPage) androidx.test.espresso.Espresso.pressBack()
-        else reveal("main_content", "start_guide").performClick()
+        else {
+            reveal("main_content", "start_guide").performClick()
+            compose.waitUntil(15_000) { case.books.requests.isNotEmpty() }
+        }
         compose.waitUntil(15_000) { case.automaticCancelled.get() == 1 }; settle()
         compose.runOnIdle { case.releaseOwn.complete(Unit) }; settle()
         assertEquals(raw, case.raw())
@@ -524,6 +529,20 @@ class AutomaticSourceContinuationFlowTest(private val dark: Boolean, private val
         compose.onNodeWithTag("schedule_source_search_strip").assertDoesNotExist()
     }
 
+
+    @Test fun middayChooserDoesNotWaitForSecondarySitesOrReviveTheirLateResult() {
+        val case = Case("chooser-or-manual")
+        mount(case); enterBeforeDelivery(case); startAfterActualDraw(case)
+        val raw = case.raw()
+        val tag = if (churchPage) "church_other_services" else "today_other_services"
+        reveal(entryContent, tag).performClick()
+        reveal("service_book_chooser", "service_book_choose_liturgy").performClick()
+        compose.waitUntil(15_000) { case.books.requests.isNotEmpty() && case.automaticCancelled.get() == 1 }
+        compose.runOnIdle { case.releaseOwn.complete(Unit) }; settle()
+        assertEquals(raw, case.raw())
+        assertFalse(case.state().sourceCandidates.any { it.provider == OwnContactCandidateProvider.PROVIDER })
+        compose.onNodeWithTag("schedule_source_search_strip").assertDoesNotExist()
+    }
 
     @Test fun independentSavedDaysAndAScrolledReadingAnchorSurviveBothViewingDirections() {
         val case = Case("saved-days-and-anchor").also { it.prepareUiWithoutRefresh = true }
