@@ -310,8 +310,13 @@ class BookReaderPlaybackTest {
         compose.onNodeWithTag("book_content").performScrollToIndex(0)
         advance(700)
         assertNotEquals(pause.blockId, saved().blockId)
+        assertPaused()
+        // The modal has its own window. Let its first layout and slide finish after playback stops.
+        compose.mainClock.autoAdvance = true
         compose.onNodeWithTag("book_order").performClick()
-        advance(700)
+        settle()
+        compose.onNodeWithTag("book_order_list").assertIsDisplayed()
+        captureReadingScreen("64-reader-return")
         compose.onNodeWithTag("book_order_pause_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("book_order_return").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         advance(750)

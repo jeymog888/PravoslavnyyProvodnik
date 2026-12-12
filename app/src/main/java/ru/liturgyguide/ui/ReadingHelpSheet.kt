@@ -43,13 +43,13 @@ internal fun ReadingHelpSheet(
     onSave: ((LocalDate, PersonalReading?) -> Boolean)?, startWithTime: Boolean = false
 ) {
     val existing = guidance.choice
-    var trail by rememberSaveable { mutableStateOf(arrayListOf(when {
+    var trail by rememberSaveable { mutableStateOf(listOf(when {
         startWithTime -> HelpPage.TIME
         existing != null -> HelpPage.EDIT
         else -> HelpPage.QUESTION
     })) }
     val page = trail.last()
-    var scenes by rememberSaveable { mutableStateOf(arrayListOf(TempleScene.START)) }
+    var scenes by rememberSaveable { mutableStateOf(listOf(TempleScene.START)) }
     val scene = scenes.last()
     val chalice = scene == TempleScene.CUP || scene == TempleScene.WAIT_CUP
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -95,11 +95,11 @@ internal fun ReadingHelpSheet(
     }
     fun go(next: HelpPage) {
         error = null
-        trail = ArrayList(trail + next)
+        trail = trail + next
     }
     fun back() {
         error = null
-        if (page == HelpPage.OBSERVE && scenes.size > 1) scenes = ArrayList(scenes.dropLast(1))
+        if (page == HelpPage.OBSERVE && scenes.size > 1) scenes = scenes.dropLast(1)
         if (page == HelpPage.QUESTION) suspendedDraft?.let { draft ->
             kind = draft.kind
             start = draft.start
@@ -109,12 +109,12 @@ internal fun ReadingHelpSheet(
             clue = null
             expanded = false
         }
-        if (trail.size == 1) onDismiss() else trail = ArrayList(trail.dropLast(1))
+        if (trail.size == 1) onDismiss() else trail = trail.dropLast(1)
     }
     fun questions() {
         error = null
         clue = null
-        scenes = arrayListOf(TempleScene.START)
+        scenes = listOf(TempleScene.START)
         // Returning to the questions must not discard an edit that opened the guide.
         if (page == HelpPage.EDIT && trail.size == 1) {
             otherWords = false
@@ -122,8 +122,8 @@ internal fun ReadingHelpSheet(
             expanded = false
             query = ""
         }
-        trail = if (suspendedDraft == null) arrayListOf(HelpPage.QUESTION)
-            else arrayListOf(HelpPage.EDIT, HelpPage.QUESTION)
+        trail = if (suspendedDraft == null) listOf(HelpPage.QUESTION)
+            else listOf(HelpPage.EDIT, HelpPage.QUESTION)
     }
     fun open(selected: WorshipKind, evening: Boolean, hint: ReadingClue? = null) {
         onDismiss()
@@ -154,7 +154,7 @@ internal fun ReadingHelpSheet(
     }
     fun observe(item: TempleAnswer) {
         if (item.next != null) {
-            scenes = ArrayList(scenes + item.next)
+            scenes = scenes + item.next
             go(HelpPage.OBSERVE)
         } else {
             clue = item.clue

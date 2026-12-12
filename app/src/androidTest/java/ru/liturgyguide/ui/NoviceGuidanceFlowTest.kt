@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,8 +26,9 @@ class NoviceGuidanceFlowTest {
     private var opened: ReadingClue? = null
     private val dark = mutableStateOf(false)
 
-    private fun start(compact: Boolean = false) {
-        compose.setContent {
+    private fun start(compact: Boolean = false): StateRestorationTester {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, if (compact) 2f else 1f)) {
                 GuideTheme(dark.value) {
@@ -43,6 +45,7 @@ class NoviceGuidanceFlowTest {
             }
         }
         compose.waitForIdle()
+        return restoration
     }
 
     private fun tap(tag: String) {
@@ -56,7 +59,7 @@ class NoviceGuidanceFlowTest {
     }
 
     @Test fun chalicePromptsSeparateWhatISeeFromWhatIHear() {
-        start(compact = true)
+        val restoration = start(compact = true)
         launch()
         tap("observe_CUP")
         compose.onNodeWithTag("observe_WAIT_CUP").performScrollTo().assertHeightIsAtLeast(48.dp)
@@ -64,6 +67,7 @@ class NoviceGuidanceFlowTest {
         compose.onNodeWithTag("reading_help_unsure").performScrollTo().assertHeightIsAtLeast(48.dp)
             .assertTextContains("На что посмотреть?")
         tap("observe_WAIT_CUP")
+        restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("observed_COMMUNION").performScrollTo()
             .assertTextContains("Со страхом Божиим", substring = true)
         tap("observed_COMMUNION")
