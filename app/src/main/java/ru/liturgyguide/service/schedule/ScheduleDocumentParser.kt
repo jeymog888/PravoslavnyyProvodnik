@@ -47,6 +47,7 @@ object ScheduleDocumentParser {
         var cancelledAll = false
         var safetyConflict = false
         var unresolvedWithdrawal = false
+        var omittedFutureWeek = false
         fun rejectUnresolvedWithdrawal() { safetyConflict = true; unresolvedWithdrawal = true }
         val inferredMonths = ScheduleYearInference.months(document, today)
         document.pages.take(12).forEachIndexed { pageIndex, page ->
@@ -187,6 +188,7 @@ object ScheduleDocumentParser {
                         clearDay(); requiresDay = true; rangeScope = null
                         return@lineLoop
                     }
+                    if (yearless.omittedFutureWeek) omittedFutureWeek = true
                     if (yearless.kind != ScheduleYearlessCalendarLine.Kind.UNRESOLVED) {
                         currentDate = yearless.date(); boundDay = null; requiresDay = false; rangeScope = null
                     }
@@ -311,7 +313,10 @@ object ScheduleDocumentParser {
                         sharedScopeRestricted || ScheduleVenue.hasSharedScopeRestriction(dayContext) ||
                         !ScheduleVenue.matches(inheritedVenue, parish) || !ScheduleVenue.matches(scopedVenue, parish)) {
                         rejectUnresolvedWithdrawal()
-                    } else proof.date()?.takeIf { it in today.minusDays(1)..today.plusDays(45) }?.let(cancelledDates::add)
+                    } else proof.date()?.takeIf { it in today.minusDays(1)..today.plusDays(45) }?.let { date ->
+                        val start = ScheduleYearInference.absentStart(proof.raw)
+                        if (start == null) cancelledDates += date else cancelledStarts += "${date}T$start"
+                    }
                     return@lineLoop
                 }
                 if (yearless?.kind == ScheduleYearlessCalendarLine.Kind.HEADER) return@lineLoop
@@ -474,7 +479,7 @@ object ScheduleDocumentParser {
         val accepted = events.filterNot { safetyConflict || cancelledAll || LocalDate.parse(it.date) in cancelledDates || "${it.date}T${it.time}" in cancelledStarts }
             .distinctBy { listOf(it.date, it.time, it.title) }
             .sortedWith(compareBy<InternetService> { it.date }.thenBy { it.time }).take(200)
-        val knownPartial = calendarAttempts.any { (id, row) ->
+        val knownPartial = omittedFutureWeek || calendarAttempts.any { (id, row) ->
             val relevant = row.date?.let { it in today..today.plusDays(45) } ?:
                 (row.month.atEndOfMonth() >= today && row.month.atDay(1) <= today.plusDays(45))
             val times = ScheduleClocks.pattern.findAll(row.raw).mapNotNull { clock ->

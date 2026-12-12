@@ -1,5 +1,7 @@
 package ru.liturgyguide.service.schedule
 
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URLDecoder
 import java.time.LocalDate
@@ -105,4 +107,99 @@ internal object ScheduleYearInference {
 
     private fun reliable(line: ScheduleDocumentLine) = !line.struck && line.confidence >= 75 && line.temporalConfidence >= 75
     private fun monthNumber(value: String) = monthRoots.indexOfFirst { value.lowercase(Locale.ROOT).startsWith(it) } + 1
+
+    private val timedAbsence = Regex("(?iu)^([01]?\\d|2[0-3])[.:]([0-5]\\d)\\s+службы\\s+нет[.!]?$")
+    private val negative = Regex("(?iu)(?<![а-яё])(?:нет|не)(?![а-яё])")
+    internal fun absentStart(text: String): String? = timedAbsence.matchEntire(text)?.let {
+        it.groupValues[1].padStart(2, '0') + ":" + it.groupValues[2]
+    }
+
+    private val weekTitle = Regex("(?iu)^\\d{1,2}-я\\s+седмица\\s+по\\s+Пятидесятнице\\.?$")
+    private val timedEntry = Regex("^(?:[01]?\\d|2[0-3])[.:][0-5]\\d\\s+\\D+$")
+    private data class WeekDay(val date: LocalDate, val header: String, val notes: List<String>, val entries: List<String>)
+
+    /** Weekday-first dates in one cell and complete timed paragraphs in another.
+     * Validate every printed day before granting a date to any individual entry.
+     * An adjacent week never grants the rest of the page a guessed month. */
+    internal fun weekTables(document: Document, today: LocalDate): Map<Element, List<ScheduleDocumentLine>> {
+        val tables = document.select("table")
+        if (tables.size !in 1..2 || tables.any { it.parent() !== tables[0].parent() } ||
+            document.selectFirst("script[type=text/plain],[data-day],.sch-day-item") != null) return emptyMap()
+        val month = YearMonth.from(today)
+        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        val weeks = tables.map { table -> weekDays(table, month) ?: return emptyMap() }
+        if (weeks.size == 2 && weeks.last().first().date != weeks.first().first().date.plusWeeks(1)) return emptyMap()
+        val selected = weeks.indexOfFirst { it.first().date == monday }
+        if (selected < 0) return emptyMap()
+        val table = tables[selected]
+        if (!ScheduleYearlessDataCalendar.contextAllows(document, table, month)) return emptyMap()
+        val omittedFutureWeek = selected < weeks.lastIndex && weeks.last().any { day ->
+            day.entries.any { absentStart(it) == null && !ScheduleWeekdayTable.cancellation(it) }
+        }
+        val lines = mutableListOf<ScheduleDocumentLine>()
+        val key = ScheduleYearlessDataCalendar.key(table.text())
+        for (day in weeks[selected]) {
+            if (day.date < today.minusDays(1)) continue
+            lines += ScheduleDocumentLine("", startsDayContainer = true)
+            for (entry in day.entries) {
+                // Only an exact, time-qualified absence can withdraw a single start.
+                // A mixed cancellation must neither publish the other rows nor cancel a whole day.
+                val kind = when {
+                    absentStart(entry) != null -> ScheduleYearlessCalendarLine.Kind.NEGATIVE
+                    ScheduleWeekdayTable.cancellation(entry) || negative.containsMatchIn(entry) ->
+                        ScheduleYearlessCalendarLine.Kind.UNRESOLVED
+                    else -> ScheduleYearlessCalendarLine.Kind.ROW
+                }
+                val proof = ScheduleYearlessCalendarLine(key, month, day.date.dayOfMonth, day.header, day.notes,
+                    entry, lines.size, kind, omittedFutureWeek = omittedFutureWeek)
+                lines += ScheduleDocumentLine(entry, venueEvidence = proof.safetyText(), htmlScopeText = entry,
+                    htmlYearlessCalendar = proof)
+            }
+            lines += ScheduleDocumentLine("", endsDayContainer = true)
+        }
+        return mapOf(table to lines)
+    }
+
+    private fun weekDays(table: Element, month: YearMonth): List<WeekDay>? {
+        val rows = table.select("tr")
+        if (rows.size !in 7..8 || !ScheduleYearlessDataCalendar.eligible(table) ||
+            table.selectFirst("table table,caption,thead,tfoot,[rowspan],s,del,strike,br,script,style,img") != null) return null
+        if (rows.size == 8) {
+            val title = rows[0].children().singleOrNull() ?: return null
+            if (title.attr("colspan") != "2" || !weekTitle.matches(title.text())) return null
+        }
+        val days = mutableListOf<WeekDay>()
+        for (row in rows.takeLast(7)) {
+            val cells = row.children()
+            if (cells.size != 2 || cells.any { it.tagName() != "td" || it.hasAttr("colspan") }) return null
+            val columns = cells.map { cell ->
+                val paragraphs = cell.children()
+                if (paragraphs.size !in 1..12 || paragraphs.any { it.tagName() != "p" } || cell.ownText().isNotBlank()) return null
+                paragraphs.map { it.text() }.also { texts ->
+                    if (texts.any { it.length !in 1..300 || ScheduleYearlessDataCalendar.unsafe(it) }) return null
+                }
+            }
+            val header = columns.first().first()
+            val date = ScheduleYearlessDataCalendar.headerDate(header, month) ?: return null
+            if (date.dayOfWeek.value != days.size + 1 || days.isNotEmpty() && days.last().date.plusDays(1) != date) return null
+            val notes = columns.first().drop(1)
+            if (notes.any { ScheduleClocks.pattern.containsMatchIn(it) || ScheduleVenue.hasSharedScopeRestriction(it) ||
+                    ScheduleWeekdayTable.cancellation(it) || !ScheduleYearlessDataCalendar.namedDatesAgree(it, date) }) return null
+            val entries = mutableListOf<String>()
+            for (text in columns.last()) {
+                if (timedEntry.matches(text)) entries += text
+                else {
+                    if (entries.isEmpty() || text.any(Char::isDigit)) return null
+                    entries[entries.lastIndex] += " $text"
+                }
+            }
+            val times = entries.map { it.substringBefore(' ').replace('.', ':').padStart(5, '0') }
+            if (entries.any { it.length > 300 } || times.zipWithNext().any { (a, b) -> a >= b }) return null
+            days += WeekDay(date, header, notes, entries)
+        }
+        val nodes = table.getAllElements()
+        if (nodes.size > 1_000 || nodes.any { it.attr("style").contains("line-through", true) ||
+                !ScheduleYearlessDataCalendar.eligible(it) }) return null
+        return days
+    }
 }

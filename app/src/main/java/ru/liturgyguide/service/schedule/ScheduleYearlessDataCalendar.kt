@@ -21,7 +21,8 @@ data class ScheduleYearlessCalendarLine internal constructor(
     val raw: String,
     val index: Int,
     val kind: Kind,
-    val ambiguousNegative: Boolean = false
+    val ambiguousNegative: Boolean = false,
+    val omittedFutureWeek: Boolean = false
 ) {
     enum class Kind { HEADER, FEAST, ROW, NEGATIVE, UNRESOLVED }
     internal fun date(): LocalDate? = runCatching { month.atDay(day) }.getOrNull()
@@ -87,7 +88,7 @@ internal object ScheduleYearlessDataCalendar {
         return row.groupValues[1] + " | " + title.replace(Regex("([.,;!?])(?=[А-ЯЁ])"), "$1 ")
     }
 
-    private fun eligible(element: Element): Boolean = element.closest(FOREIGN) == null &&
+    internal fun eligible(element: Element): Boolean = element.closest(FOREIGN) == null &&
         (listOf(element) + element.parents()).none { hiddenStyle.containsMatchIn(it.attr("style")) } &&
         (element.tagName() != "script" || element.parents().none(ScheduleHtmlNavigation::isProvenMenuContainer))
 
@@ -97,7 +98,7 @@ internal object ScheduleYearlessDataCalendar {
             script.data().let { data -> data.length <= 100_000 &&
                 data.lineSequence().take(1_000).any { potentialHeader.containsMatchIn(it.trim()) } }
         }
-        if (candidates.isEmpty()) return emptyMap()
+        if (candidates.isEmpty()) return ScheduleYearInference.weekTables(document, today)
         val month = YearMonth.from(today)
         val result = linkedMapOf<Element, List<ScheduleDocumentLine>>()
         // Another data grammar beside this one cannot silently disappear behind an earlier fast path.
@@ -196,27 +197,43 @@ internal object ScheduleYearlessDataCalendar {
         return false
     }
 
-    private fun contextAllows(document: Document, script: Element, month: YearMonth): Boolean {
+    internal fun contextAllows(document: Document, block: Element, month: YearMonth): Boolean {
         val location = runCatching {
             val uri = URI(document.baseUri())
             URLDecoder.decode(uri.rawPath.orEmpty() + "?" + uri.rawQuery.orEmpty(), "UTF-8")
         }.getOrNull() ?: return false
         if (location.length > 4_000 || unsafe(location) || archive.containsMatchIn(location) ||
             anyYear.findAll(location).any { it.value.toInt() != month.year }) return false
-        val owner = script.closest("article,.hentry,main,[role=main]") ?: document.body()
-        val visible = visibleScope(document, script)
+        val owner = block.closest("article,.hentry,main,[role=main]") ?: document.body()
+        val visible = visibleScope(document, block)
         val title = document.title()
         if (title.length > 2_000 || visible.length > 30_000 || unsafe(title) || unsafe(visible)) return false
-        val activeHeadings = governingHeadings(document, script)
+        val activeHeadings = governingHeadings(document, block)
         if (activeHeadings.any { it.length > 2_000 || unsafe(it) }) return false
         val context = title + " " + visible + " " + activeHeadings.joinToString(" ")
         if (!Regex("(?iu)(расписан|богослужен)").containsMatchIn(title) &&
             owner.select("h1,h2,h3,h4").none { Regex("(?iu)(расписан|богослужен)").containsMatchIn(it.text()) }) return false
         if (anyYear.findAll(context).any { it.value.toInt() != month.year } || shortYear.containsMatchIn(context)) return false
         if (archive.containsMatchIn(context)) return false
-        // Do not expand an entire month beneath an ordinary dated/time-qualified cancellation.
-        // Its untouched HTML remains for the existing parser with its original narrower scope.
-        if (ScheduleCancellation.containsMatchIn(visible)) return false
+        if (block.tagName() == "table") {
+            // Weekly rows carry their own negative evidence. Never borrow their dates
+            // for a competing notice, calendar or venue elsewhere in the same article.
+            val surrounding = owner.clone().also { it.select("table,script,style").remove() }.text()
+            if (surrounding.isNotBlank() && !Regex("(?iu)^расписание(?:\\s+(?:богослужений|служб))?[.:]?$").matches(surrounding)) return false
+            if (anyYear.containsMatchIn(context) || ScheduleVenue.hasSharedScopeRestriction(title) ||
+                ScheduleVenue.inlineLabel(title) != null) return false
+            // A containing article can be inside an archive or a separate venue section.
+            val outside = document.body().clone().also {
+                it.select("table,script,style,nav,[role=navigation],footer,header,aside,.sidebar").remove()
+            }.text()
+            if (outside.length > 2_000 || unsafe(outside) || anyYear.containsMatchIn(outside) ||
+                shortYear.containsMatchIn(outside) || archive.containsMatchIn(outside) ||
+                ScheduleVenue.inlineLabel(outside) != null || ScheduleWeekdayTable.cancellation(outside) ||
+                ScheduleVenue.hasSharedScopeRestriction(outside)) return false
+        } else if (ScheduleCancellation.containsMatchIn(visible)) {
+            // A dated cancellation outside month data keeps its original HTML scope.
+            return false
+        }
         val headings = (owner.select("h1,h2,h3,h4").filter(::eligible).filterNot(ScheduleHtmlNavigation::isPureMenuLabel)
             .map { it.wholeText() } + activeHeadings).joinToString(" ")
         if (ScheduleClocks.pattern.containsMatchIn(headings) || Regex("(?iu)(?<!\\d)\\d{1,2}\\s+(?:" + months.joinToString("|") + ")(?![а-яё])").containsMatchIn(headings)) return false
@@ -259,6 +276,6 @@ internal object ScheduleYearlessDataCalendar {
         }.text()
     }
 
-    private fun key(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+    internal fun key(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }
 }
