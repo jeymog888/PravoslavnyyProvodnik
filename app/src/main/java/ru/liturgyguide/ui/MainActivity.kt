@@ -180,7 +180,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     }
     // One foreground import for an accepted building change. Passive launches and
     // "other sites" stay on their original, more conservative paths.
-    var visitLookup by remember(internetSchedules) { mutableStateOf<String?>(null) }
+    var visitLookup by remember(internetSchedules) { mutableStateOf<Pair<String, Int>?>(null) }
     var scheduleRefresh by remember(baseChurch) { mutableIntStateOf(0) }
     var scheduleSourceOverride by remember(baseChurch) { mutableStateOf<String?>(null) }
     var scheduleCandidateConfirmation by remember(baseChurch) { mutableStateOf<String?>(null) }
@@ -365,7 +365,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     val currentVisibleScreen by rememberUpdatedState(visibleScreen)
     LaunchedEffect(internetSchedules, baseChurch, parishDay, scheduleRefresh) {
         val selected = baseChurch ?: return@LaunchedEffect
-        val visitRequested = visitLookup == selected.id
+        val visitRequested = visitLookup == (selected.id to scheduleRefresh)
         visitLookup = null
         val owner = scheduleSearchOwner
         val sequence = scheduleRefresh
@@ -383,7 +383,7 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
         internetSchedule = (internetSchedule ?: InternetScheduleState(selected.id)).copy(loading = true)
         val result = if (candidate != null) internetSchedules.confirmCandidate(selected, candidate, now)
             else if (search && scheduleSourceOverride == null) internetSchedules.searchOtherSources(selected, now)
-            else if (visitRequested && sequence == 0 && scheduleSourceOverride == null)
+            else if (visitRequested && scheduleSourceOverride == null)
                 internetSchedules.refreshForVisit(selected, now)
             else internetSchedules.refresh(selected, now, force = scheduleRefresh > 0, sourceOverride = scheduleSourceOverride)
         currentCoroutineContext().ensureActive()
@@ -708,12 +708,23 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
     }
     fun commitChurchChoice(id: String, preserveReading: Boolean): Boolean {
         stopAutomaticSourceSearch(expireCallbacks = true)
+        val sameSelection = hasChurchSelection && churchId == id
         if (preserveReading) {
-            if (hasChurchSelection && churchId == id) return true
-            if (!readingAcceptanceStore.confirmChurch(id)) { savingFailed(); return false }
+            if (!sameSelection && !readingAcceptanceStore.confirmChurch(id)) { savingFailed(); return false }
         } else if (!clearAcceptedReading(id)) return false
-        if (!hasChurchSelection || churchId != id) {
-            if (id != baseChurch?.id) visitLookup = id
+        if (id != baseChurch?.id) {
+            // The new building owns a new refresh counter.
+            visitLookup = id to 0
+        } else if (internetSchedule?.loading != true && scheduleCandidateConfirmation == null &&
+            scheduleSearchIntent == null && currentScheduleSearchOwner === scheduleSearchOwner && scheduleSearchOwner.isActive()) {
+            // Picking the current building is explicit too. A passive lookup can have
+            // stopped at an unverified directory hit. Do not replay an old URL override.
+            val next = scheduleRefresh + 1
+            scheduleSourceOverride = null
+            visitLookup = id to next
+            scheduleRefresh = next
+        }
+        if (!sameSelection) {
             // These routes can be unmounted while the picker is open. rememberSaveable
             // inputs alone do not invalidate their restored state for a different church.
             screenStateHolder.removeState(Screen.CHURCH.name)

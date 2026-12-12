@@ -21,6 +21,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.liturgyguide.di.AppContainer
+import ru.liturgyguide.model.Parish
+import ru.liturgyguide.service.schedule.InternetScheduleState
+import ru.liturgyguide.service.schedule.InternetScheduleStatus
+import ru.liturgyguide.service.schedule.InternetSchedules
+import kotlinx.coroutines.CompletableDeferred
 import ru.liturgyguide.service.*
 import java.time.Clock
 import java.time.Instant
@@ -117,6 +122,44 @@ class ChurchChangeConfirmationTest {
         compose.onNodeWithTag("discovery_content").assertDoesNotExist()
         compose.onNodeWithTag("church_change_confirmation").assertDoesNotExist()
         assertUnchanged(before)
+    }
+
+    @Test fun reselectingAfterAnEmptyLookupChecksOnceAndKeepsTheBookmark() {
+        seedReading()
+        val before = preferences.all.toMap()
+        val finish = CompletableDeferred<Unit>()
+        val visits = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val ordinary = java.util.concurrent.atomic.AtomicInteger()
+        val schedules = object : InternetSchedules {
+            override fun cached(parish: Parish) = InternetScheduleState(parish.id, InternetScheduleStatus.NO_WEBSITE)
+            override suspend fun refresh(parish: Parish, now: Instant, force: Boolean, sourceOverride: String?): InternetScheduleState {
+                ordinary.incrementAndGet()
+                return cached(parish)
+            }
+            override suspend fun refreshForVisit(parish: Parish, now: Instant): InternetScheduleState {
+                visits += parish.id
+                finish.await()
+                return cached(parish)
+            }
+        }
+        try {
+            launch(app = AppContainer(context, scheduleOverride = schedules))
+            compose.waitUntil(5_000) { ordinary.get() == 1 }
+            openPicker()
+            choose(firstId, expectConfirmation = false)
+            compose.waitUntil(5_000) { visits.isNotEmpty() }
+            compose.onNodeWithTag("church_content").performScrollToNode(hasTestTag("change_church"))
+            compose.onNodeWithTag("change_church").performScrollTo().performClick()
+            choose(firstId, expectConfirmation = false)
+            compose.waitForIdle()
+            finish.complete(Unit)
+            compose.waitForIdle()
+            assertEquals(listOf(firstId), visits.toList())
+            assertEquals(1, ordinary.get())
+            assertUnchanged(before)
+        } finally {
+            finish.complete(Unit)
+        }
     }
 
     @Test fun invalidMetadataWithoutAResolvedChurchStillRequiresConfirmation() {
@@ -300,7 +343,8 @@ class ChurchChangeConfirmationTest {
             .putLong("lyric_offset_other", 4321L).putInt("lyric_saved_tempo_other", 16).commit())
     }
 
-    private fun launch(storage: SharedPreferences = preferences, fontScale: Float? = null): StateRestorationTester {
+    private fun launch(storage: SharedPreferences = preferences, fontScale: Float? = null,
+        app: AppContainer = container): StateRestorationTester {
         val local = object : ContextWrapper(context) {
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
                 if (name == "guide_preferences") storage else super.getSharedPreferences(name, mode)
@@ -311,7 +355,7 @@ class ChurchChangeConfirmationTest {
                 CompositionLocalProvider(LocalContext provides local,
                     LocalActivityResultRegistryOwner provides compose.activity,
                     LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
-                    AppNavigation(container, Clock.fixed(instant, ZoneOffset.UTC))
+                    AppNavigation(app, Clock.fixed(instant, ZoneOffset.UTC))
                 }
             }
         }

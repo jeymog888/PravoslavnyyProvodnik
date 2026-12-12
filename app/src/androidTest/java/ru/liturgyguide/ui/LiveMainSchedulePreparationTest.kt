@@ -110,8 +110,9 @@ class LiveMainSchedulePreparationTest {
             assertEquals("Asia/Novosibirsk", savedChurch.timezone)
             receipt["actualSelectedChurch"] = savedChurch
             val parish = savedChurch.asParish()
-            await(150_000) { container.internetSchedules.cached(parish).status != InternetScheduleStatus.IDLE }
-            reveal("edit_schedule_website", "church_content").performClick()
+            await(195_000) { container.internetSchedules.cached(parish).status != InternetScheduleStatus.IDLE }
+            reveal("church_clarify", "church_content").performClick()
+            compose.onNodeWithTag("clarify_website").performScrollTo().assertIsDisplayed().performClick()
             awaitTag("schedule_website_input")
             compose.onNodeWithTag("schedule_source_church").assertTextEquals(savedChurch.name)
             val input = reveal("schedule_website_input", "schedule_source_content")

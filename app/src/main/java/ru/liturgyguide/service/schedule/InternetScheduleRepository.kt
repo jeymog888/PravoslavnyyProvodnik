@@ -1099,7 +1099,10 @@ class InternetScheduleRepository(
                     binding?.method !in setOf(ScheduleBindingMethod.CHILD_CHURCH_OWN_SITE,
                         ScheduleBindingMethod.PUBLISHER_GEOMETRY_CHAIN) || ChildChurchRelation.mainService(it.title)
                 }
-                ScheduleDocumentLinks.fromPublishedPage(html, parsed, discovered, viable)
+                // Yesterday is still publication context, but cannot justify dropping the
+                // navigation link to a current timetable. Keep mixed-date checks intact.
+                ScheduleDocumentLinks.fromPublishedPage(html, parsed, discovered,
+                    viable.takeIf { it.coversTodayOrLater(date) }.orEmpty())
                     .filter { it.url !in visited && (!queued.rescue || it.document) }
                     .forEach { link ->
                         val intent = intents[link.url]

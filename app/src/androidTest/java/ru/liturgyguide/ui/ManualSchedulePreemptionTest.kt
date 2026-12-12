@@ -136,9 +136,11 @@ class ManualSchedulePreemptionTest(private val churchPage: Boolean) {
             assertEquals(listOf(Request(church.id, false, null)), requests.toList())
             if (churchPage) compose.onNodeWithTag("nav_church").performClick()
             val content = if (churchPage) "church_content" else "main_content"
-            val edit = if (churchPage) "edit_schedule_website" else "today_edit_schedule_website"
             val time = if (churchPage) "church_service_time" else "today_service_time"
-            reveal(content, edit).performClick()
+            if (churchPage) {
+                reveal(content, "church_clarify").performClick()
+                compose.onNodeWithTag("clarify_website").performScrollTo().assertIsDisplayed().performClick()
+            } else reveal(content, "today_edit_schedule_website").performClick()
             reveal("schedule_source_content", "schedule_website_input").performTextInput(manualUrl)
             val submit = reveal("schedule_source_content", "save_schedule_website").assertIsEnabled()
             val heldSubmit = requireNotNull(submit.fetchSemanticsNode().config[SemanticsActions.OnClick].action)

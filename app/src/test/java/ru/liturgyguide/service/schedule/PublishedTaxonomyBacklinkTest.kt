@@ -34,6 +34,54 @@ class PublishedTaxonomyBacklinkTest {
         assertTrue(filtered("", outside = "<nav><a href='$category'>Расписание</a></nav>").isEmpty())
     }
 
+    @Test fun onlyYesterdayKeepsTheScheduleMenuButACurrentArticleStillPrunesIt() = runBlocking {
+        val selected = parish.copy(website = base)
+        val target = "https://parish.example/schedule/"
+        val now = Instant.parse("2026-11-15T06:00:00Z")
+        val menu = "<nav><a href='/schedule/'>Расписание</a></nav>"
+        fun article(day: Int, heading: String = "") = """<article data-day="2026-11-$day">$heading
+            <ul><li><time>09:00</time><span>Литургия</span></li></ul></article>"""
+        val month = "<h2>Расписание богослужений в ноябре 2026 года</h2>"
+        for (case in listOf("yesterday", "today", "withdrawn", "other church")) {
+            val calls = mutableListOf<String>()
+            val values = mutableMapOf<String, String>()
+            val cache = object : ScheduleCacheStore {
+                override fun read(parishId: String) = values[parishId]
+                override fun write(parishId: String, value: String) { values[parishId] = value }
+            }
+            val repository = InternetScheduleRepository(ScheduleTransport { url ->
+                calls += url
+                val body = when (url) {
+                    base -> menu + article(if (case == "today") 15 else 14, month)
+                    target -> when (case) {
+                        "withdrawn" -> "<h1>Все службы отменены</h1>" + article(16)
+                        "other church" -> "<h1>Ноябрь 2026</h1><h2>Казанский храм</h2>" + article(16)
+                        else -> article(16)
+                    }
+                    else -> error("Unexpected URL $url")
+                }
+                ScheduleResponse(url, body.toByteArray(), "text/html; charset=UTF-8")
+            }, cache, siteResolver = ScheduleSiteResolver { null })
+            val state = repository.refreshForVisit(selected, now)
+            assertEquals(case, if (case == "today") listOf(base) else listOf(base, target), calls)
+            val visible = selected.withInternetSchedule(state, now).schedule
+            when (case) {
+                "today" -> assertEquals(listOf("2026-11-15"), visible.map { it.date })
+                "yesterday" -> {
+                    assertEquals(listOf("2026-11-16"), visible.map { it.date })
+                    assertEquals(target, state.publication?.sourceUrl)
+                }
+                "withdrawn" -> {
+                    assertTrue(visible.isEmpty())
+                    assertTrue(state.sourceHasWithdrawals)
+                    assertTrue(state.publicationRejected)
+                }
+                else -> assertTrue(visible.isEmpty())
+            }
+            assertEquals(case, state, repository.cached(selected))
+        }
+    }
+
     @Test fun discoveryAndAnyUncertainOrWithdrawnResultRetainAllOldLinks() {
         for (result in listOf(parsed.copy(disposition = ScheduleParseDisposition.UNSUPPORTED), parsed.copy(events = emptyList()),
             parsed.copy(yearInferred = true), parsed.copy(safetyConflict = true), parsed.copy(unresolvedWithdrawal = true),

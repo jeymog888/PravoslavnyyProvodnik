@@ -869,6 +869,7 @@ internal fun churchScheduleNote(church: Parish, state: InternetScheduleState?, h
     }
     // When the receipt below already reports failure, give the visitor a next step.
     if (state?.status == InternetScheduleStatus.UNAVAILABLE && !state.loading && !knownPartial &&
+        (!state.candidateSearchUnavailable || hasSource) &&
         !state.publicationRejected && !state.sourceNeedsVerification && !state.sourceHasWithdrawals &&
         state.sourceChangeBlock == ScheduleSourceChangeBlock.NONE && scheduleCheckReceipt(state, church.timezone, church) != null)
         return if (hasSource) "Повторите поиск или посмотрите расписание на сайте храма."

@@ -23,6 +23,52 @@ class InternetScheduleRepositoryTest {
     }
     private fun response(url: String, body: String, type: String = "text/html; charset=utf-8") = ScheduleResponse(url, body.toByteArray(), type)
 
+    @Test fun plainDatedScheduleRemainsReadableBesideOnlyAnInertDayNumberPanel() = runBlocking {
+        val site = "https://example.org/schedule/"
+        val selected = parish(site = site).copy(name = "Никольский храм", shortName = "Никольский храм")
+        val main = """<main><h1>Расписание ноябрь 2026</h1><div><h2>15 ноября</h2>
+            <p>08:30 Часы<br>09:00 Божественная литургия<br>17:00 Вечерня</p></div></main>"""
+        val numbers = "<aside><span data-day='1'>1</span><span data-day='2'>2</span></aside>"
+        for (panel in listOf("", "<aside data-day='1'></aside>", numbers, "<div data-day='1'></div>",
+            "<aside data-day='2026-11-15'></aside>", "<aside data-day='1'>Все службы отменены</aside>",
+            "<aside data-day='1' title='Казанский храм'></aside>", "<aside class='bg_ortcal_schedule' data-day='1'></aside>")) {
+            val calls = mutableListOf<String>()
+            val repository = InternetScheduleRepository(ScheduleTransport { url ->
+                calls += url
+                response(url, panel + main)
+            }, Cache(), siteResolver = ScheduleSiteResolver { null })
+            val state = repository.refreshForVisit(selected, now)
+            assertEquals(listOf(site), calls)
+            if (panel in listOf("", "<aside data-day='1'></aside>", numbers)) {
+                val publication = requireNotNull(state.publication) { panel }
+                assertEquals(panel, listOf("08:30", "09:00", "17:00"), publication.events.map { it.time })
+                assertTrue(publication.events.all { it.date == "2026-11-15" })
+                assertEquals(site, publication.sourceUrl)
+            } else assertNull(panel, state.publication)
+            assertEquals(panel, state, repository.cached(selected))
+        }
+    }
+
+    @Test fun numericSidebarDoesNotOverrideBuildingScopeOrReviveAWithdrawnDay() = runBlocking {
+        val site = "https://example.org/schedule/"
+        val selected = parish(site = site).copy(name = "Никольский храм", shortName = "Никольский храм")
+        val panel = "<aside data-day='1'></aside>"
+        val other = "<h1>Ноябрь 2026</h1><h2>Казанский храм</h2>" +
+            "<article data-day='2026-11-15'><li><time>09:00</time><span>Литургия</span></li></article>"
+        var body = panel + other
+        val repository = InternetScheduleRepository(ScheduleTransport { response(it, body) }, Cache(),
+            siteResolver = ScheduleSiteResolver { null })
+        assertNull(repository.refreshForVisit(selected, now).publication)
+        body = panel + html
+        assertNotNull(repository.refresh(selected, now.plusSeconds(1), force = true).publication)
+        body = panel + "<h1>Все службы отменены</h1>" + html
+        val withdrawn = repository.refresh(selected, now.plusSeconds(2), force = true)
+        assertTrue(withdrawn.sourceHasWithdrawals)
+        assertTrue(withdrawn.publicationRejected)
+        assertNull(withdrawn.publication)
+        assertEquals(withdrawn, repository.cached(selected))
+    }
+
     @Test fun `known website is visible before the first request without inventing a publication`() {
         val cache = Cache()
         val repo = InternetScheduleRepository(ScheduleTransport { error("Initial state must not request the network") }, cache)

@@ -24,6 +24,9 @@ object ScheduleHtmlParser {
     private val differentVenue = Regex("(?iu)(приписн|больнич|госпитал|придел|(?:нижн|верхн|нов|стар|мал|больш)[а-яё]{0,5}\\s+(?:храм|собор)|в\\s+(?:[а-яё-]+\\s+){0,4}(?:храме|соборе|часовне)|служб[аы]\\s+(?:соверш|проход))")
     private val globalVenue = Regex("(?iu)(?:все\\s+(?:богослужения|службы)|богослужения\\s+месяца).{0,160}(?:совершаются|проходят|служатся)")
     private val cancelled = ScheduleCancellation
+    private val dayNumber = Regex("0?[1-9]|[12][0-9]|3[01]")
+    private val dayPanelTags = setOf("aside", "div", "span")
+    private val dayPanelAttributes = setOf("id", "class", "data-day")
 
     fun parse(html: String, sourceUrl: String, today: LocalDate): List<InternetService> =
         inspect(Jsoup.parse(html, sourceUrl), today).events
@@ -48,8 +51,28 @@ object ScheduleHtmlParser {
                 it.htmlCalendarScopeAmbiguous || it.venue != null || ScheduleVenue.isLabel(it.text) || cancelled.containsMatchIn(it.text)
         } }) return ScheduleDocumentParser.inspect(structured, today, parish)
         val events = parseLegacy(document, today)
-        val known = document.select("[data-day],.bg_ortcal_schedule").any { !ScheduleHtmlDiscussion.contains(it) }
-        return ScheduleParseResult(if (events.isNotEmpty() || known) ScheduleParseDisposition.PARSED else ScheduleParseDisposition.UNSUPPORTED, events)
+        return ScheduleParseResult(if (events.isNotEmpty() || hasCalendarMarkup(document))
+            ScheduleParseDisposition.PARSED else ScheduleParseDisposition.UNSUPPORTED, events)
+    }
+
+    /** A number-only sidebar widget is outside the document extractor's reading area.
+     * Keep the legacy veto for an ISO date, a calendar, any notice or ambiguous markup. */
+    private fun hasCalendarMarkup(document: Document): Boolean {
+        val checkedPanels = mutableSetOf<Element>()
+        for (marker in document.select("[data-day],.bg_ortcal_schedule")) {
+            if (ScheduleHtmlDiscussion.contains(marker)) continue
+            if (marker.hasClass("bg_ortcal_schedule")) return true
+            val panel = marker.closest("aside") ?: return true
+            if (!checkedPanels.add(panel)) continue
+            for (node in panel.getAllElements()) {
+                if (node !== panel && node.tagName() == "aside") return true
+                if (node.tagName() !in dayPanelTags || node.attributes().any { it.key !in dayPanelAttributes }) return true
+                val day = node.attr("data-day")
+                if (node.hasAttr("data-day") && !dayNumber.matches(day)) return true
+                if (node.ownText().let { it.isNotBlank() && it != day }) return true
+            }
+        }
+        return false
     }
 
     fun parse(document: Document, today: LocalDate): List<InternetService> = inspect(document, today).events

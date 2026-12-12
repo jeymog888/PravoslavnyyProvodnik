@@ -220,6 +220,9 @@ internal fun scheduleEmptyDescription(state: InternetScheduleState?, hasWebsite:
         "Пока не удалось подтвердить, что расписание относится к этому храму. Можно проверить на сайте или повторить поиск"
         else "Пока не удалось подтвердить, что расписание относится к этому храму. Можно повторить поиск. Тексты службы уже можно читать"
     knownPartial -> "Не все записи удалось прочитать. Проверьте выбранную дату на сайте храма"
+    state?.candidateSearchUnavailable == true && !hasWebsite && state.website.isBlank() && state.sourceUrl.isBlank() &&
+        state.configuredWebsite.isBlank() && state.customSource.isBlank() && state.publication == null ->
+        "Не удалось проверить источники расписания. Повторите поиск"
     state?.status == InternetScheduleStatus.UNAVAILABLE -> if (hasWebsite)
         "Не удалось обновить расписание. Попробуйте ещё раз или посмотрите его на сайте."
         else "Не удалось обновить расписание. Попробуйте ещё раз. Тексты службы уже можно читать."
@@ -227,8 +230,6 @@ internal fun scheduleEmptyDescription(state: InternetScheduleState?, hasWebsite:
         "Не удалось автоматически прочитать даты и время. Откройте источник по кнопке ниже"
         else "Не удалось прочитать расписание. Можно повторить поиск или перейти к текстам службы"
     state?.publication?.hasCurrentParserRevision == false -> "Обновите расписание, чтобы снова показать даты и время"
-    state?.candidateSearchUnavailable == true && state.website.isBlank() && state.sourceUrl.isBlank() ->
-        "Не удалось проверить источники расписания. Повторите поиск"
     pendingSitesAreOnlyResult(state, church) -> "Пока не удалось подтвердить, какой сайт принадлежит храму."
     state?.status == InternetScheduleStatus.NO_WEBSITE -> if (hasWebsite && church != null && scheduleSourceFor(church, state) != null)
         "На указанном сайте пока не нашли расписание. Можно повторить поиск или проверить сайт самостоятельно."
