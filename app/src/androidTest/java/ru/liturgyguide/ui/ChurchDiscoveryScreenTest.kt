@@ -728,28 +728,30 @@ class ChurchDiscoveryScreenTest {
         }
     }
     private fun waitForVisibleKeyboard() = withCiFailureDiagnostics("discovery.waitForVisibleKeyboard") {
-        // Text injection requests IME asynchronously. Observe its opening before submitting,
-        // otherwise a "hidden" check may pass before a queued show changes the viewport.
+        waitForStableIme(expectedVisible = true)
+    }
+
+    // Android can report hidden, then deliver a late show from the previous editor.
+    // Wait for both visibility and occupied space to agree before another IME action.
+    private fun waitForStableIme(expectedVisible: Boolean) {
+        val ime = WindowInsetsCompat.Type.ime()
+        var stableSince: Long? = null
         compose.waitUntil(timeoutMillis = 10_000) {
-            var visible = false
+            var matches = false
             compose.activityRule.scenario.onActivity { activity ->
-                visible = ViewCompat.getRootWindowInsets(activity.window.decorView)
-                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                matches = insets != null && insets.isVisible(ime) == expectedVisible &&
+                    (insets.getInsets(ime).bottom > 0) == expectedVisible
             }
-            visible
+            val now = SystemClock.uptimeMillis()
+            if (!matches) stableSince = null
+            else if (stableSince == null) stableSince = now
+            matches && now - (stableSince ?: now) >= 400L
         }
     }
 
     private fun waitForHiddenKeyboard(requireUnfocused: Boolean = true) = withCiFailureDiagnostics("discovery.waitForHiddenKeyboard") {
-        compose.waitUntil(timeoutMillis = 10_000) {
-            var hidden = false
-            compose.activityRule.scenario.onActivity { activity ->
-                val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
-                hidden = insets != null && !insets.isVisible(WindowInsetsCompat.Type.ime()) &&
-                    insets.getInsets(WindowInsetsCompat.Type.ime()).bottom == 0
-            }
-            hidden
-        }
+        waitForStableIme(expectedVisible = false)
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(200, 5_000)
         compose.waitForIdle()
         if (requireUnfocused) compose.onAllNodesWithTag("discovery_query").fetchSemanticsNodes().forEach {
