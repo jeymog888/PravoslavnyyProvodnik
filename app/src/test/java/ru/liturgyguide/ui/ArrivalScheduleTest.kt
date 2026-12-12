@@ -114,7 +114,7 @@ class ArrivalScheduleTest {
         val liturgy = service("08:00")
         val scheduled = church.copy(schedule = listOf(liturgy))
         val live = arrivalSchedule(scheduled, date, Instant.parse("2026-11-11T05:30:00Z"), null)
-        assertEquals("Возможно, идет · по времени начала", live.relation)
+        assertEquals("Судя по времени начала, служба может ещё идти", live.relation)
         val previousDay = arrivalSchedule(scheduled, date, Instant.parse("2026-11-10T05:30:00Z"), null)
         assertEquals("Ближайшая служба по расписанию", previousDay.relation)
     }

@@ -116,8 +116,8 @@ class ChurchReadingEntryTest {
         compose.onNodeWithTag("church_open_service").assertTextEquals("Открыть литургию").performClick()
         compose.runOnIdle { assertEquals(listOf(morning), opened) }
         compose.onNodeWithTag("schedule_source").assertDoesNotExist()
-        compose.onNodeWithTag("church_content").performScrollToNode(hasText("Еще в этот день"))
-        compose.onNodeWithText("Еще в этот день").assertIsDisplayed()
+        compose.onNodeWithTag("church_content").performScrollToNode(hasText("Ещё в этот день"))
+        compose.onNodeWithText("Ещё в этот день").assertIsDisplayed()
     }
 
     @Test fun personalStartOpensItsExactTomorrowDateInsteadOfReturningToToday() {

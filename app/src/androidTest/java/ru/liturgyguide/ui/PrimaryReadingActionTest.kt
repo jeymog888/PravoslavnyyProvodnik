@@ -75,7 +75,7 @@ class PrimaryReadingActionContractTest(churchPage: Boolean) : PrimaryReadingActi
         reveal(primaryTag).assertIsEnabled()
         compose.onNodeWithTag(titleTag).assertTextEquals("Литургия")
         compose.onAllNodesWithText("Литургия").assertCountEquals(1)
-        compose.onNodeWithTag(relationTag).assertTextEquals("Возможно, идет · по времени начала")
+        compose.onNodeWithTag(relationTag).assertTextEquals("Судя по времени начала, служба может ещё идти")
         compose.onNodeWithTag(if (churchPage) "church_service_time" else "today_service_time").assertTextEquals("07:45")
         assertTrue(bounds(titleTag).bottom <= bounds(primaryTag).top)
         assertTrue(bounds(relationTag).bottom <= bounds(primaryTag).top)

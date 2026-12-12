@@ -55,7 +55,8 @@ internal fun rememberPosterImport(
     onInteraction: () -> Boolean, onManual: (() -> Unit)? = null,
     personalReadings: List<PersonalReading> = emptyList(), activeDay: LocalDate = today,
     onManualForDay: ((LocalDate) -> Unit)? = null,
-    onRead: ((LocalDate, WorshipKind, Boolean) -> Unit)? = null
+    onRead: ((LocalDate, WorshipKind, Boolean) -> Unit)? = null,
+    onPick: () -> Unit = {}
 ): @Composable () -> Unit {
     val owner = remember(church) { ScheduleEntityIdentity.fingerprint(church) }
     return key(owner, today) {
@@ -83,6 +84,7 @@ internal fun rememberPosterImport(
         fun chooseFile() {
             if (waitingForFile || !onInteraction()) return
             close()
+            onPick()
             receipt = null
             waitingForFile = true
             try { pick.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp")) }

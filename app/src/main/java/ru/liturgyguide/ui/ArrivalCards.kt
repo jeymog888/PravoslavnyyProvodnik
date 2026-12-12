@@ -108,7 +108,7 @@ internal fun arrivalSchedule(church: Parish, date: LocalDate, now: Instant?, sta
             knownPartial -> "Служба из опубликованного расписания"
             inferredYear -> "Время из расписания храма"
             localNow == null -> "По расписанию храма"
-            recent != null -> "Возможно, идет · по времени начала"
+            recent != null -> "Судя по времени начала, служба может ещё идти"
             today && upcoming == null -> "Начало уже прошло"
             localNow != null && date < localNow.toLocalDate() -> "Служба на выбранную дату"
             else -> "Ближайшая служба по расписанию"

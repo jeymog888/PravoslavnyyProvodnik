@@ -41,10 +41,14 @@ internal fun ReadingHelpSheet(
     church: Parish?, date: LocalDate, now: Instant, guidance: ReadingGuidance,
     onDismiss: () -> Unit, onRead: (WorshipKind, Boolean) -> Unit,
     onReadFromClue: ((LocalDate, WorshipKind, Boolean, ReadingClue) -> Unit)?,
-    onSave: ((LocalDate, PersonalReading?) -> Boolean)?
+    onSave: ((LocalDate, PersonalReading?) -> Boolean)?, startWithTime: Boolean = false
 ) {
     val existing = guidance.choice
-    var trail by rememberSaveable { mutableStateOf(arrayListOf(if (existing == null) HelpPage.QUESTION else HelpPage.EDIT)) }
+    var trail by rememberSaveable { mutableStateOf(arrayListOf(when {
+        startWithTime -> HelpPage.TIME
+        existing != null -> HelpPage.EDIT
+        else -> HelpPage.QUESTION
+    })) }
     val page = trail.last()
     var scenes by rememberSaveable { mutableStateOf(arrayListOf(TempleScene.START)) }
     val scene = scenes.last()

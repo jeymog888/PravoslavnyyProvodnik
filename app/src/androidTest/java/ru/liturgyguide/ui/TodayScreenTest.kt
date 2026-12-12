@@ -90,7 +90,7 @@ class TodayScreenTest {
         launch(withServices(morning, later), Instant.parse("2026-11-11T05:30:00Z"), opened = opened)
         scrollTo("today_service_time").assertTextEquals("08:00")
         scrollTo("today_service_title").assertTextEquals(morning.title)
-        scrollTo("today_service_relation").assertTextEquals("Возможно, идет · по времени начала")
+        scrollTo("today_service_relation").assertTextEquals("Судя по времени начала, служба может ещё идти")
         scrollTo("open_service_book").assertTextEquals("Открыть литургию").performClick()
         compose.runOnIdle { assertEquals(listOf(Request(LocalDate.of(2026, 11, 11), WorshipKind.LITURGY)), opened) }
     }

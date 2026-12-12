@@ -1,0 +1,250 @@
+package ru.liturgyguide.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import ru.liturgyguide.model.Parish
+import ru.liturgyguide.service.discovery.MapContacts
+import ru.liturgyguide.service.schedule.*
+import java.net.URI
+import java.time.LocalDate
+
+@Composable
+internal fun ChurchVisitCard(church: Parish, onChange: () -> Unit, onVisit: () -> Unit) {
+    val wideText = LocalDensity.current.fontScale >= 1.4f
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().testTag("church_identity_card")) {
+        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(church.shortName.ifBlank { church.name }, style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() })
+                    val address = churchAddressLine(church)
+                    if (address.isNotBlank()) Text(address, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!wideText) ChurchDoorArt(Modifier.padding(start = 6.dp).size(70.dp, 89.dp))
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .16f))
+            @Composable fun actions(modifier: Modifier) {
+                TextButton(onClick = onVisit, modifier = modifier.heightIn(min = 48.dp).testTag("church_visit")) {
+                    if (!wideText) {
+                        Icon(Icons.Default.Place, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("О храме")
+                }
+                TextButton(onClick = onChange, modifier = modifier.heightIn(min = 48.dp).testTag("change_church")) {
+                    Text("Сменить храм")
+                }
+            }
+            if (wideText) Column { actions(Modifier.fillMaxWidth()) }
+            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { actions(Modifier) }
+        }
+    }
+}
+
+internal fun parishPhone(value: String): String? =
+    MapContacts.phone(value).takeIf { it.isNotBlank() }?.filter { it.isDigit() || it == '+' }
+
+@Composable
+private fun SheetTitle(text: String, onClose: () -> Unit, tag: String, onBack: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("visit_back")) {
+            Icon(Icons.Default.ArrowBack, "Назад")
+        }
+        Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
+        IconButton(onClick = onClose, modifier = Modifier.size(48.dp).testTag(tag)) { Icon(Icons.Default.Close, "Закрыть") }
+    }
+}
+
+@Composable
+private fun VisitRow(label: String, icon: ImageVector, tag: String, note: String? = null, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (LocalDensity.current.fontScale < 1.5f)
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun VisitGroup(body: @Composable ColumnScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth(), content = body)
+    }
+}
+
+@Composable
+internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Boolean, toggle: () -> Unit,
+    source: VisitSource?, transport: ScheduleTransport?, open: (String) -> Unit, onClose: () -> Unit) {
+    val url = source?.url ?: ScheduleUrl.publicSource(church.website)
+    val map = parishMapUri(church)
+    val dial = parishPhone(phone)
+    var request by remember(source) { mutableIntStateOf(0) }
+    var finished by remember(source) { mutableIntStateOf(0) }
+    var result by remember(source) { mutableStateOf<VisitReport?>(null) }
+    var read by remember(source) { mutableStateOf(false) }
+    val loading = request > finished
+    LaunchedEffect(source, request) {
+        if (source == null || request == 0) return@LaunchedEffect
+        val current = request
+        result = try {
+            val client = transport ?: UrlConnectionScheduleTransport(timeoutMillis = 4_000, limitBytes = 1_500_000)
+            ParishVisitLookup(client).find(church, source)
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) { null }
+        finished = current
+    }
+    val goBack: (() -> Unit)? = if (read) ({ read = false }) else null
+    GuideModalSheet(goBack ?: onClose) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp)) {
+            SheetTitle(if (read) "На сайте прихода" else "О храме", onClose, "visit_close", goBack)
+            val scroll = rememberScrollState()
+            val moreScroll = rememberScrollState()
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false)
+                .verticalScroll(if (read) moreScroll else scroll).testTag("visit_scroll").padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (read && source != null) {
+                    Text(URI(source.url).host, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (loading) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Ищем сведения для посетителей…", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    } else {
+                        val report = result
+                        if (report != null && report.hasFacts) VisitFacts(report, open)
+                        if (report != null && report.links.isNotEmpty()) {
+                            VisitGroup {
+                                report.links.toSortedMap().forEach { (topic, page) ->
+                                    val icon = when (topic) {
+                                        VisitTopic.HISTORY, VisitTopic.FIRST_VISIT -> Icons.Default.MenuBook
+                                        VisitTopic.SHRINES -> Icons.Default.Church
+                                        VisitTopic.CONTACTS -> Icons.Default.Phone
+                                        else -> Icons.Default.Place
+                                    }
+                                    VisitRow(topic.title, icon, "visit_link_${topic.name}") { open(page) }
+                                }
+                            }
+                        }
+                        if (report == null || (!report.hasFacts && report.links.isEmpty()) || report.incomplete) {
+                            Text(when {
+                                report == null -> "Не удалось проверить сайт. Можно открыть его самостоятельно или повторить поиск."
+                                report.incomplete -> "Часть страниц не открылась. Уточните сведения на сайте."
+                                else -> "Для этого храма не удалось выделить сведения о посещении. Можно посмотреть сайт целиком."
+                            }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("visit_incomplete")
+                                .semantics { liveRegion = LiveRegionMode.Polite })
+                            OutlinedButton(onClick = { request++ }, modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp).testTag("visit_retry")) { Text("Проверить ещё раз") }
+                        }
+                    }
+                    TextButton(onClick = { open(source.url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .testTag("visit_open_source")) { Text("Открыть сайт прихода") }
+                } else {
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(church.name.ifBlank { church.shortName }, style = MaterialTheme.typography.titleLarge)
+                            churchAddressLine(church).takeIf(String::isNotBlank)?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    VisitGroup {
+                        if (map != null) VisitRow("Показать на карте", Icons.Default.Place, "visit_map") { open(map) }
+                        if (dial != null) VisitRow("Позвонить в храм", Icons.Default.Phone, "visit_call", phone) { open("tel:$dial") }
+                        if (url != null) VisitRow("Сайт прихода", Icons.Default.OpenInNew, "visit_website", URI(url).host) { open(url) }
+                        MapContacts.vk(vk)?.let { page ->
+                            VisitRow("Страница во ВКонтакте", Icons.Default.OpenInNew, "visit_vk") { open(page) }
+                        }
+                        VisitRow(if (favorite) "Убрать из избранного" else "Добавить в избранное",
+                            if (favorite) Icons.Default.Star else Icons.Default.StarBorder, "visit_favorite", onClick = toggle)
+                    }
+                    if (source != null) {
+                        ArrivalAction(if (finished > 0) "Сведения с сайта" else "Перед визитом",
+                            Icons.Default.MenuBook, { read = true; if (request == 0) request++ },
+                            Modifier.testTag("visit_find"), subtitle = if (finished > 0) "Вернуться к результатам"
+                                else "Найти на сайте часы работы, как войти и что посмотреть")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisitFacts(report: VisitReport, open: (String) -> Unit) {
+    val fields = listOf("Когда открыт храм" to report.hours, "Где вход" to report.entrance, "Доступность" to report.access)
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            fields.forEach { (name, evidence) ->
+                if (evidence != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                    Text(evidence.value, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (report.hours != null) Text("Начало служб смотрите в расписании.", style = MaterialTheme.typography.bodySmall)
+            report.phone?.let { number ->
+                val phone = number.value
+                val formatted = if (phone.length != 12) phone else "+7 (${phone.substring(2, 5)}) " +
+                    "${phone.substring(5, 8)}-${phone.substring(8, 10)}-${phone.takeLast(2)}"
+                VisitGroup {
+                    VisitRow("Уточнить расписание", Icons.Default.Phone, "visit_schedule_phone", formatted) { open("tel:$phone") }
+                }
+            }
+            val sources = listOfNotNull(report.hours, report.entrance, report.access, report.phone).map { it.source }.distinct()
+            sources.forEachIndexed { index, page ->
+                TextButton(onClick = { open(page) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("visit_proof_$index")) {
+                    Text(if (sources.size == 1) "Сверить с оригиналом" else "Источник ${index + 1} из ${sources.size}")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ClarifyScheduleSheet(date: LocalDate, phone: String, url: String?, poster: (@Composable () -> Unit)?,
+    open: (String) -> Unit, onClose: () -> Unit, onKnown: (() -> Unit)?, onHere: (() -> Unit)?,
+    onWebsite: (() -> Unit)?, onVisit: (() -> Unit)?) {
+    GuideModalSheet(onClose) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+            .padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SheetTitle("Уточнить время", onClose, "clarify_close")
+            Text(friendlyDate(date), style = MaterialTheme.typography.titleMedium)
+            if (onHere != null) ArrivalAction("Я уже в храме", Icons.Default.Hearing, onHere,
+                Modifier.testTag("clarify_now"), subtitle = "Подобрать текст по тому, что вижу и слышу")
+            VisitGroup {
+                parishPhone(phone)?.let { dial ->
+                    VisitRow("Позвонить в храм", Icons.Default.Phone, "clarify_phone", phone) { open("tel:$dial") }
+                }
+                if (url != null) VisitRow("Сверить с сайтом прихода", Icons.Default.OpenInNew, "clarify_source", URI(url).host) { open(url) }
+                if (onVisit != null && parishPhone(phone) == null)
+                    VisitRow("Найти контакты", Icons.Default.Place, "clarify_visit", onClick = onVisit)
+                if (onKnown != null) VisitRow("Знаю время начала", Icons.Default.Schedule, "clarify_time", onClick = onKnown)
+                if (onWebsite != null) VisitRow(if (url == null) "Указать сайт храма" else "Другая ссылка на расписание",
+                    Icons.Default.Edit, "clarify_website", onClick = onWebsite)
+            }
+            poster?.invoke()
+        }
+    }
+}

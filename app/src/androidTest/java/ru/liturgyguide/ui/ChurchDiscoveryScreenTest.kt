@@ -153,8 +153,10 @@ class ChurchDiscoveryScreenTest {
         search("Никольский храм Казань")
         scrollTo("discovery_message").assertTextContains("Сервис поиска временно недоступен", substring = true)
         compose.onNodeWithTag("discovery_empty").assertDoesNotExist()
+        compose.onNodeWithTag("discovery_saved_empty").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, fake.nameQueries.size) }
         scrollTo("discovery_retry").performClick()
+        scrollTo("discovery_result_title").assertTextEquals("По запросу «Никольский храм Казань»")
         scrollTo("discovery_church_${church.id}").assertIsDisplayed()
         scrollTo("discovery_query").assertIsDisplayed()
         compose.onNodeWithTag("discovery_query").assertTextContains("Никольский храм Казань")
