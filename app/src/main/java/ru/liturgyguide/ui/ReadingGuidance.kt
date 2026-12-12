@@ -76,7 +76,7 @@ internal fun readingLabel(kind: WorshipKind): String = when (kind) {
 
 @Composable
 internal fun ReadingHint(
-    guidance: ReadingGuidance, date: LocalDate, prefix: String, onCorrect: () -> Unit,
+    guidance: ReadingGuidance, date: LocalDate, prefix: String, onCorrect: (() -> Unit)?,
     onRead: (WorshipKind, Boolean) -> Unit, onSource: ((String) -> Unit)?
 ) {
     val first = guidance.options.firstOrNull()
@@ -85,7 +85,8 @@ internal fun ReadingHint(
             modifier = Modifier.semantics { heading() }.testTag("${prefix}_regular"))
         Text("На ${date.format(readingDateFormat)} точного расписания нет. Время может измениться.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        CorrectionButton(prefix, onCorrect, "Помочь узнать службу")
+        if (onCorrect != null) CorrectionButton(prefix, onCorrect,
+            if (guidance.localTime == null) "Выбрать службу на ${date.format(readingDateFormat)}" else "Помочь узнать службу")
         var showAll by rememberSaveable(date.toString(), guidance.regular.first().sourceUrl) { mutableStateOf(false) }
         // Keep the most recent start and the next ones in view, even on a busy evening.
         val start = guidance.localTime?.let { time ->
@@ -106,8 +107,12 @@ internal fun ReadingHint(
                 ArrivalAction(caption, Icons.AutoMirrored.Filled.MenuBook, { showParts = !showParts },
                     subtitle = if (showParts) "Свернуть" else "Выбрать часть службы")
                 if (showParts) {
-                    Text(if (block) "Время относится ко всей записи. Выберите текст, который сейчас читают."
-                        else "Порядок может отличаться. Какую часть вы узнали?", style = MaterialTheme.typography.bodyMedium)
+                    Text(when {
+                        block && guidance.localTime == null -> "Время относится ко всей записи. Выберите текст для знакомства."
+                        block -> "Время относится ко всей записи. Выберите текст, который сейчас читают."
+                        guidance.localTime == null -> "Порядок может отличаться. С какой части хотите начать?"
+                        else -> "Порядок может отличаться. Какую часть вы узнали?"
+                    }, style = MaterialTheme.typography.bodyMedium)
                     parts.forEach { part ->
                         ArrivalAction(part.title, Icons.Default.AutoStories, { onRead(part, part == WorshipKind.MATINS) },
                             subtitle = ServiceMoments.forService(part).first().cue)
@@ -150,11 +155,14 @@ internal fun ReadingHint(
         }
         val morning = first.kind == WorshipKind.LITURGY && (guidance.localTime?.hour ?: -1) in 4..11 &&
             guidance.options.any { it.kind == WorshipKind.HOUR3 && it.hasBasis }
-        CorrectionButton(prefix, onCorrect, if (morning) "Проверить по тому, что слышу" else "Уточнить службу")
+        if (onCorrect != null) CorrectionButton(prefix, onCorrect, if (morning) "Проверить по тому, что слышу" else "Уточнить службу")
         GuideMomentAction(first.kind, null)
         if (largeText) Text(first.reason, style = MaterialTheme.typography.bodyMedium)
         first.timeNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-    } else {
+    } else if (onCorrect != null && guidance.localTime == null) {
+        Text("Точного расписания на ${date.format(readingDateFormat)} нет.", style = MaterialTheme.typography.bodyMedium)
+        CorrectionButton(prefix, onCorrect, "Выбрать службу или время")
+    } else if (onCorrect != null) {
         Text("Помочь узнать службу?", style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() })
         Text(if (guidance.disputed) "Расписание нужно уточнить. Можно подобрать текст по тому, что вы слышите."
@@ -164,6 +172,9 @@ internal fun ReadingHint(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("${prefix}_correct_service")) {
             Text("Подобрать текст")
         }
+    } else {
+        // The schedule already offers the live route. Keep the alternative chooser independent.
+        Text("Тексты служб", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
     }
 }
 

@@ -1,10 +1,21 @@
 package ru.liturgyguide.ui
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 import ru.liturgyguide.service.book.BookAutoScroll
 
 class BookPlaybackControlsTest {
+    @Test fun compactPlaybackUsesTheActualWindowHeightAndTextScale() {
+        assertTrue(useCompactPlayback(419.dp, 1f))
+        assertTrue(useCompactPlayback(420.dp, 2f))
+        assertTrue(useCompactPlayback(539.dp, 1f))
+        assertFalse(useCompactPlayback(540.dp, 1f))
+        assertTrue(useCompactPlayback(540.dp, 1.5f))
+        assertTrue(useCompactPlayback(679.dp, 2f))
+        assertFalse(useCompactPlayback(680.dp, 2f))
+    }
+
     @Test fun liveTempoChangesPreserveFineTuningAndStayInsideThePlaybackRange() {
         val min = BookAutoScroll.MIN_RATE
         val max = BookAutoScroll.MAX_RATE

@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -477,8 +476,7 @@ private fun ObservationRows(answers: List<TempleAnswer>, onChoose: (TempleAnswer
                             TempleScene.VOICE, TempleScene.GOSPEL_BOOK, TempleScene.CARRIED_BOOK -> GuideGlyph(GuideSign.BOOK)
                             TempleScene.SONG -> GuideGlyph(GuideSign.SONG)
                             TempleScene.STILL, TempleScene.READER -> GuideGlyph(GuideSign.FLAME)
-                            TempleScene.PROCESSION -> Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null, Modifier.size(25.dp),
-                                tint = MaterialTheme.colorScheme.primary)
+                            TempleScene.PROCESSION -> TempleObjectArt(TempleObject.CENSER, Modifier.size(28.dp))
                             else -> Unit
                         }
                         if (showIcons) templeSights.firstOrNull { it.clue == item.clue }?.let { sight ->

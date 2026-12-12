@@ -14,8 +14,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ru.liturgyguide.service.book.BookAutoScroll
+
+/** Compact mode drops the explanatory footer, never the tempo controls. */
+internal fun useCompactPlayback(height: Dp, fontScale: Float) =
+    height < 540.dp || (fontScale >= 1.5f && height < 680.dp)
 
 /** Leave a custom slider setting intact except for the step the reader actually asked for. */
 internal fun bookTempoStep(rate: Int, faster: Boolean) =
@@ -47,18 +54,21 @@ internal fun BookPauseReturn(onReturn: () -> Unit, onDismiss: () -> Unit) {
 
 /** Kept above the controls so the pause target stays exactly where the thumb started. */
 @Composable
-internal fun BookPlaybackTempo(rate: Int, onStep: (Boolean) -> Unit) {
-    Row(Modifier.widthIn(max = 400.dp).fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+internal fun BookPlaybackTempo(rate: Int, compact: Boolean, onStep: (Boolean) -> Unit) {
+    val largeType = LocalDensity.current.fontScale >= 1.5f
+    val inset = if (compact || largeType) 8.dp else 16.dp
+    Row(Modifier.widthIn(max = 400.dp).fillMaxWidth().padding(horizontal = inset),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalIconButton(onClick = { onStep(false) }, enabled = rate > BookAutoScroll.MIN_RATE,
             modifier = Modifier.size(48.dp).testTag("book_slower")) {
             Icon(Icons.Default.Remove, "Медленнее")
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$rate слов/мин", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.testTag("book_tempo")
+            Text("$rate слов/мин", textAlign = TextAlign.Center, letterSpacing = 0.sp,
+                style = if (largeType) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                modifier = Modifier.fillMaxWidth().testTag("book_tempo")
                     .semantics { stateDescription = "Темп прокрутки, $rate слов в минуту" })
-            if (LocalDensity.current.fontScale < 1.5f) Text("Касание текста ставит на паузу",
+            if (!compact && !largeType) Text("Касание текста ставит на паузу",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         FilledTonalIconButton(onClick = { onStep(true) }, enabled = rate < BookAutoScroll.MAX_RATE,

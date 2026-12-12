@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
@@ -118,8 +119,48 @@ private data class BookMeaningPresentationAnchor(val itemId: String, val fractio
     val followingGapFraction: Float = 0f)
 private data class BookMeaningReaderSession(val owner: Any, val content: BookMeaningContent,
     val presentationAnchor: BookMeaningPresentationAnchor?)
-private data class BookJumpOrigin(val position: BookReadingPosition, val presentation: BookMeaningPresentationAnchor?)
+private data class BookJumpOrigin(val position: BookReadingPosition, val presentation: BookMeaningPresentationAnchor?,
+    val clue: ReadingClue? = null)
 private data class BookWordMark(val blockId: String, val mode: BookReadingMode, val range: IntRange)
+private fun BookSearchHit.wordMark() = BookWordMark(blockId, mode, matchStart until matchEndExclusive)
+
+/** One temporary return point in Android instance state. Never add a second reading-history entry.
+ * rememberSaveable inputs reset a live composition but do not validate restored instance state. */
+private fun bookJumpSaver(book: ServiceBook, parishId: String?, journey: BookJourneyContext?,
+    visibility: BookVisibilityScope) = listSaver<BookJumpOrigin?, Any>(
+    save = { origin ->
+        origin?.let {
+            val encoded = runCatching { BookReadingCodec.encode(it.position) }.getOrNull() ?: return@let null
+            buildList<Any> {
+                add(encoded)
+                add(it.clue?.name.orEmpty())
+                it.presentation?.let { anchor ->
+                    add(anchor.fraction)
+                    add(anchor.followingGapFraction)
+                }
+            }
+        }.orEmpty()
+    },
+    restore = { values ->
+        runCatching {
+            require(values.size == 2 || values.size == 4)
+            val prior = requireNotNull(BookReadingCodec.decode(values[0] as String))
+            require(prior.key == book.key && prior.contentHash == book.contentHash && prior.parishId == parishId &&
+                prior.journeyContext == journey && prior.mode != BookReadingMode.MEANING)
+            val chapter = book.chapters.single { it.id == prior.chapterId }
+            require(visibility.isVisible(chapter.blocks.single { it.id == prior.blockId }, prior.showAltar))
+            val clue = (values[1] as String).takeIf { it.isNotEmpty() }?.let { ReadingClue.valueOf(it) }
+            val presentation = if (values.size == 4) {
+                require(visibility.quietGroup?.introductionId == prior.blockId)
+                val fraction = values[2] as Float
+                val gap = values[3] as Float
+                require(fraction in 0f..1f && gap in 0f..1f && (gap == 0f || fraction == 1f))
+                BookMeaningPresentationAnchor("quiet:${prior.blockId}", fraction, gap)
+            } else null
+            BookJumpOrigin(prior, presentation, clue)
+        }.getOrNull()
+    }
+)
 
 /** Identity equality is intentional: Kotlin local function references ignore their captured values in equals. */
 private class BookReaderEvents(
@@ -185,6 +226,10 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     val uncheckedPolyeleosJourney = book.key.worship == WorshipKind.MATINS && book.key.topLevel == null &&
         journey?.let { ServiceBookSelection.isPolyeleosMatins(it.title) } == true
     val visibility = remember(book.key, book.contentHash) { BookVisibilityScope.of(book) }
+    val clueLocation = remember(book.key, book.contentHash, readingClue) {
+        if (readingClue == null || clueTarget == null) null
+        else bookClueShortcut(book, visibility, readingClue, clueTarget)?.location
+    }
     val dismissal = remember(book) { BookFirstHourDismissalScope.of(book) }
     val openingDisplay = remember(book) { BookMatinsOpeningDisplay.of(book) }
     val restored = remember(book.contentHash, parishId) { readingStore.restore(book, parishId) }
@@ -227,8 +272,17 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     val meaningOwner = remember(book.key, book.contentHash, parishId) { Any() }
     // One reversible jump within this edition. Neither the marker nor another book's
     // coordinates belong in the permanent reading history.
-    var jumpOrigin by remember(meaningOwner, journey) { mutableStateOf<BookJumpOrigin?>(null) }
-    var wordMark by remember(meaningOwner, journey) { mutableStateOf<BookWordMark?>(null) }
+    val jumpSaver = remember(meaningOwner, journey) { bookJumpSaver(book, parishId, journey, visibility) }
+    var jumpOrigin by rememberSaveable(meaningOwner, journey, stateSaver = jumpSaver) {
+        mutableStateOf<BookJumpOrigin?>(null)
+    }
+    var wordMark by remember(meaningOwner, journey) {
+        // Recompute the mark from verified source words, never from saved translation offsets.
+        mutableStateOf(clueLocation?.hit?.takeIf {
+            readingClue != null && jumpOrigin?.clue == readingClue && initialSearch == null &&
+                initial?.blockId == it.blockId && mode == it.mode
+        }?.wordMark())
+    }
     var optionsOfferAtTop by remember(meaningOwner) { mutableStateOf(false) }
     var optionsOfferShown by remember(meaningOwner) { mutableStateOf(false) }
     val noticeLifetime = remember(book.key, book.contentHash, parishId, journey, russianUpdateOwner) { Any() }
@@ -422,10 +476,10 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             }
         }
     })
-    fun rememberPlace() {
+    fun rememberPlace(clue: ReadingClue? = null) {
         pauseMark = null
         jumpOrigin = if (!positioning && !targetUnresolved && !superseded && !switchingPart)
-            BookJumpOrigin(position(), meaningPresentationAnchor()) else null
+            BookJumpOrigin(position(), meaningPresentationAnchor(), clue) else null
         wordMark = null
         clueHandled = true
     }
@@ -553,8 +607,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
                 targetUnresolved = false
                 targetError = null
             }
-            if (searchLine?.hit == target) wordMark = BookWordMark(target.blockId, target.mode,
-                target.matchStart until target.matchEndExclusive)
+            if (searchLine?.hit == target) wordMark = target.wordMark()
             pendingSearch = null
         }
         return true
@@ -908,7 +961,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             val hit = located.validatedFor(book)?.hit ?: return
             if (!cancelPendingTarget()) return
             playing = false
-            rememberPlace()
+            rememberPlace(if (located == clueLocation) readingClue else null)
             positioning = true
             cursor.seek(hit.chapterId, hit.blockId)
             searchLine = null
@@ -960,7 +1013,7 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Use this reader's actual space, including split-screen and in-app constraints.
     val shortViewport = maxHeight < 420.dp
-    val showTempoControls = maxHeight >= 540.dp && (density.fontScale < 1.5f || maxHeight >= 680.dp)
+    val compactPlayback = useCompactPlayback(maxHeight, density.fontScale)
     val compactIntro = density.fontScale >= 1.5f || shortViewport
     val toolbarMode = compactIntro
     val expandedCompactToolbar = density.fontScale >= 1.5f && !shortViewport
@@ -1072,18 +1125,16 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.navigationBarsPadding()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    if (playing && showTempoControls) {
-                        Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
-                            BookPlaybackTempo(wordsPerMinute) { faster ->
+                    if (playing) {
+                        Box(Modifier.fillMaxWidth().padding(top = if (compactPlayback) 0.dp else 6.dp), contentAlignment = Alignment.Center) {
+                            BookPlaybackTempo(wordsPerMinute, compactPlayback) { faster ->
                                 if (playing && !switchingPart && !superseded)
                                     wordsPerMinute = bookTempoStep(wordsPerMinute, faster)
                             }
                         }
-                    } else if (showPauseReturn && showTempoControls) {
+                    } else if (showPauseReturn && !compactPlayback) {
                         BookPauseReturn({ returnToPlace(fromPause = true) }, { pauseMark = null })
-                    } else if (playing && !shortViewport) Text("$wordsPerMinute слов/мин",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterHorizontally))
+                    }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         BookReaderAction("Найти", Icons.Default.Search, "Найти место", { openSearch(false) },
@@ -1106,24 +1157,17 @@ fun BookReaderScreen(book: ServiceBook, parishId: String?, readingStore: BookRea
             }
         }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (readingClue != null && !clueHandled && !targetUnresolved && !superseded && !switchingPart) {
-                BookClueOffer(clueTarget, compactIntro, enabled = !positioning, onDismiss = { clueHandled = true }) {
+            // In a short window a wrapped offer and live tempo row can crowd out the prayer.
+            // Playback only defers the offer. Pausing brings it back without seeking.
+            if (readingClue != null && !clueHandled && !targetUnresolved && !superseded && !switchingPart &&
+                !(compactPlayback && playing)) {
+                BookClueOffer(clueTarget.takeIf { clueLocation != null }, compactIntro,
+                    showOriginal = mode == BookReadingMode.RUSSIAN, enabled = !positioning, onDismiss = { clueHandled = true }) {
                     if (!clueHandled && meaningOwner === latestMeaningOwner && !positioning && !switchingPart &&
                         !superseded && !targetUnresolved) {
-                        if (clueTarget == null) {
-                            openSearch(false)
-                            return@BookClueOffer
-                        }
-                        val block = items.firstOrNull { it.id == clueTarget.blockId }?.block ?: return@BookClueOffer
-                        playing = false
-                        rememberPlace()
-                        pendingSearch = null
-                        searchLine = null
-                        cursor.seek(clueTarget.chapterId, clueTarget.blockId)
-                        wordMark = bookOpeningWords(block.original, clueTarget.openingStart)
-                            ?.let { BookWordMark(block.id, BookReadingMode.ORIGINAL, it) }
-                        positioning = true
-                        seekRevision++
+                        // Capture the current language and position before measuring the original line.
+                        if (clueLocation == null) openSearch(false)
+                        else currentEvents.chooseLocatedHit(clueLocation)
                     }
                 }
             } else if (jumpOrigin != null && !shortViewport && !superseded && !switchingPart && !targetUnresolved) {
@@ -2306,8 +2350,13 @@ private fun BookSpeechPanel(state: SpeechGuideState, pendingPermission: Boolean,
 }
 
 @Composable
-private fun BookClueOffer(target: BookClueTarget?, compact: Boolean, enabled: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit) {
-    val action = target?.action ?: "Найти по словам"
+private fun BookClueOffer(target: BookClueTarget?, compact: Boolean, showOriginal: Boolean,
+    enabled: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit) {
+    val action = when {
+        target == null -> "Найти по словам"
+        showOriginal -> "${target.action} · оригинал"
+        else -> target.action
+    }
     val explanation = target?.explanation ?: "Введите несколько слов, которые сейчас слышите."
     Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),

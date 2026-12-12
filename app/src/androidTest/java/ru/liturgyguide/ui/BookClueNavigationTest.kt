@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.closeSoftKeyboard
@@ -16,6 +17,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.liturgyguide.model.ServiceBook
 import ru.liturgyguide.model.ServiceBookKey
 import ru.liturgyguide.service.ReadingClue
 import ru.liturgyguide.service.book.*
@@ -41,23 +43,25 @@ class BookClueNavigationTest {
     }
 
     private fun open(clue: ReadingClue = ReadingClue.COMMUNION, mode: BookReadingMode = BookReadingMode.ORIGINAL,
-        start: BookClueTarget? = null) {
+        start: BookClueTarget? = null, edition: ServiceBook = book, fraction: Float = 0f): StateRestorationTester {
         val initialBlock = start?.blockId ?: original.id
         val initialChapter = start?.chapterId ?: oldChapter.id
-        assertTrue(store.save(BookReadingPosition(book.key, book.contentHash, parish, initialBlock, initialChapter,
-            mode = mode)))
-        compose.setContent {
+        assertTrue(store.save(BookReadingPosition(edition.key, edition.contentHash, parish, initialBlock, initialChapter,
+            mode = mode, fraction = fraction)))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
             GuideTheme(false) {
-                if (mounted.value) BookReaderScreen(book, parish, store, 0, onBack = {}, onOpenUrl = {},
+                if (mounted.value) BookReaderScreen(edition, parish, store, 0, onBack = {}, onOpenUrl = {},
                     onChooseVersion = {}, onSettings = {}, readingClue = clue)
             }
         }
         settle()
         compose.onNodeWithTag("book_chapter", useUnmergedTree = true)
-            .assertTextEquals(book.chapters.single { it.id == initialChapter }.title)
-        val tag = if (BookClueTarget.find(book, clue) == null) "book_clue_search" else "book_clue_open"
+            .assertTextEquals(edition.chapters.single { it.id == initialChapter }.title)
+        val tag = if (BookClueTarget.find(edition, clue) == null) "book_clue_search" else "book_clue_open"
         compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled()
         assertEquals(initialBlock, store.last(parish)?.blockId)
+        return restoration
     }
 
     private fun settle() {
@@ -72,6 +76,77 @@ class BookClueNavigationTest {
         settle()
         compose.onNodeWithTag("book_clue_open").assertDoesNotExist()
         assertEquals(original.id, store.last(parish)?.blockId)
+    }
+
+    @Test fun translatedClueOpensTheOriginalAndReturnsToTheRussianLine() {
+        checkRussianJump("Подойдите с верой.")
+    }
+
+    @Test fun missingTranslationStillMarksTheOriginalAfterAnExplicitTap() {
+        checkRussianJump(null)
+    }
+
+    private fun checkRussianJump(translation: String?) {
+        val target = requireNotNull(BookClueTarget.find(book, ReadingClue.COMMUNION))
+        // Make the translation shorter than the source span. Reusing the offsets would be invalid.
+        val changed = book.copy(chapters = book.chapters.map { chapter ->
+            chapter.copy(blocks = chapter.blocks.map { block ->
+                when (block.id) {
+                    target.blockId -> block.copy(russian = translation, translationSource = null)
+                    original.id -> block.copy(russian = "Молитва о тех, кто собрался в храме. ".repeat(12))
+                    else -> block
+                }
+            })
+        })
+        val edition = changed.copy(contentHash = ServiceBookIntegrity.contentHash(changed))
+        val restoration = open(mode = BookReadingMode.RUSSIAN, edition = edition, fraction = .31f)
+        val prior = requireNotNull(store.last(parish))
+        assertEquals(BookReadingMode.RUSSIAN, prior.mode)
+        assertEquals(.31f, prior.fraction, .005f)
+        // The arrival offer disappears on return. Compare within the reading area.
+        fun russianLineOffset(): Float {
+            val text = compose.onNodeWithTag("book_text_${original.id}", useUnmergedTree = true)
+                .assertIsDisplayed().assertTextContains("Молитва о тех", substring = true)
+            return (text.getUnclippedBoundsInRoot().top - compose.onNodeWithTag("book_content").getBoundsInRoot().top).value
+        }
+        val offset = russianLineOffset()
+        compose.onNodeWithTag("book_clue_open").assertTextContains("оригинал", substring = true).performClick()
+        settle()
+        fun assertOriginalAtTarget() {
+            val after = requireNotNull(store.last(parish))
+            assertEquals(target.blockId, after.blockId)
+            assertEquals(BookReadingMode.ORIGINAL, after.mode)
+            compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Прокручивать текст")
+            compose.onNodeWithTag("book_clue_open").assertDoesNotExist()
+            val text = compose.onNodeWithTag("book_text_${target.blockId}", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().config[SemanticsProperties.Text].single()
+            assertEquals(edition.blocks.single { it.id == target.blockId }.original, text.text)
+            val highlighted = text.spanStyles.single { it.end > it.start }
+            assertEquals("со страхом божиим и верою приступите",
+                BookText.normalized(text.text.substring(highlighted.start, highlighted.end)))
+        }
+        assertOriginalAtTarget()
+        if (translation != null) {
+            // The original has already replaced the Russian position in permanent history.
+            restoration.emulateSavedInstanceStateRestore()
+            settle()
+            assertOriginalAtTarget()
+        }
+        compose.onNodeWithTag("book_jump_return").assertIsEnabled().performClick()
+        settle()
+        val returned = requireNotNull(store.last(parish))
+        assertEquals(prior.blockId, returned.blockId)
+        assertEquals(prior.chapterId, returned.chapterId)
+        assertEquals(prior.fraction, returned.fraction, .001f)
+        assertEquals(prior.mode, returned.mode)
+        assertEquals(prior.mode, returned.lastTextMode)
+        assertEquals(offset, russianLineOffset(), 2f)
+        compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Прокручивать текст")
+        compose.onNodeWithTag("book_clue_open").assertDoesNotExist()
+        if (translation != null) restoration.emulateSavedInstanceStateRestore()
+        settle()
+        compose.onNodeWithTag("book_jump_return").assertDoesNotExist()
+        assertEquals(returned, store.last(parish))
     }
 
     @Test fun onlyAnExplicitTapOpensTheMatchedWords() {

@@ -39,7 +39,7 @@ internal object TempleObservations {
     private val voice = ask("Один человек читает вслух", TempleScene.VOICE)
     private val singing = ask("Поют хором или все вместе", TempleScene.SONG)
     private val quiet = ask("Стало темнее и тише", TempleScene.STILL)
-    private val procession = ask("Что-то несут в руках", TempleScene.PROCESSION)
+    private val procession = ask("Узнать предмет по рисунку", TempleScene.PROCESSION)
     private val book = ask("Читают из большой книги", TempleScene.GOSPEL_BOOK)
     private val communion = answer("К Чаше подходят по одному", COMMUNION)
     private val entrance = answer("Несут Чашу и называют имена", GREAT_ENTRANCE)

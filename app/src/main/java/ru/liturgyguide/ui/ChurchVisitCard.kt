@@ -19,7 +19,6 @@ import kotlinx.coroutines.CancellationException
 import ru.liturgyguide.model.Parish
 import ru.liturgyguide.service.discovery.MapContacts
 import ru.liturgyguide.service.schedule.*
-import java.net.URI
 import java.time.LocalDate
 
 @Composable
@@ -98,7 +97,7 @@ private fun VisitGroup(body: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Boolean, toggle: () -> Unit,
     source: VisitSource?, transport: ScheduleTransport?, open: (String) -> Unit, onClose: () -> Unit) {
-    val url = source?.url ?: ScheduleUrl.publicSource(church.website)
+    val link = remember(church.website, source) { churchSourceLink(source?.url ?: church.website, source?.url) }
     val map = parishMapUri(church)
     val dial = parishPhone(phone)
     var request by remember(source) { mutableIntStateOf(0) }
@@ -125,8 +124,8 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
             Column(Modifier.fillMaxWidth().weight(1f, fill = false)
                 .verticalScroll(if (read) moreScroll else scroll).testTag("visit_scroll").padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (read && source != null) {
-                    Text(URI(source.url).host, style = MaterialTheme.typography.bodySmall,
+                if (read && source != null && link != null) {
+                    Text(link.host, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (loading) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -161,7 +160,8 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                         }
                     }
                     TextButton(onClick = { open(source.url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("visit_open_source")) { Text("Открыть сайт прихода") }
+                        .testTag("visit_open_source")) { Text(if (link.kind == ChurchLinkKind.SITE) "Открыть сайт прихода"
+                            else "Открыть страницу прихода") }
                 } else {
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -174,14 +174,18 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
                     VisitGroup {
                         if (map != null) VisitRow("Показать на карте", Icons.Default.Place, "visit_map") { open(map) }
                         if (dial != null) VisitRow("Позвонить в храм", Icons.Default.Phone, "visit_call", phone) { open("tel:$dial") }
-                        if (url != null) VisitRow("Сайт прихода", Icons.Default.OpenInNew, "visit_website", URI(url).host) { open(url) }
+                        if (link != null) VisitRow(when (link.kind) {
+                            ChurchLinkKind.PAGE -> "Страница прихода"
+                            ChurchLinkKind.SOURCE -> "Ссылка из карточки храма"
+                            else -> link.kind.label
+                        }, Icons.Default.OpenInNew, "visit_website", link.host) { open(link.url) }
                         MapContacts.vk(vk)?.let { page ->
                             VisitRow("Страница во ВКонтакте", Icons.Default.OpenInNew, "visit_vk") { open(page) }
                         }
                         VisitRow(if (favorite) "Убрать из избранного" else "Добавить в избранное",
                             if (favorite) Icons.Default.Star else Icons.Default.StarBorder, "visit_favorite", onClick = toggle)
                     }
-                    if (source != null) {
+                    if (source != null && link?.parishPage == true) {
                         ArrivalAction(if (finished > 0) "Сведения с сайта" else "Перед визитом",
                             Icons.Default.MenuBook, { read = true; if (request == 0) request++ },
                             Modifier.testTag("visit_find"), subtitle = if (finished > 0) "Вернуться к результатам"
@@ -195,7 +199,8 @@ internal fun VisitSheet(church: Parish, phone: String, vk: String?, favorite: Bo
 
 @Composable
 private fun VisitFacts(report: VisitReport, open: (String) -> Unit) {
-    val fields = listOf("Когда открыт храм" to report.hours, "Где вход" to report.entrance, "Доступность" to report.access)
+    val fields = listOf("Когда открыт храм" to report.hours, "Обычное время литургии" to report.usual,
+        "Где вход" to report.entrance, "Доступность" to report.access)
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             fields.forEach { (name, evidence) ->
@@ -204,7 +209,9 @@ private fun VisitFacts(report: VisitReport, open: (String) -> Unit) {
                     Text(evidence.value, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (report.hours != null) Text("Начало служб смотрите в расписании.", style = MaterialTheme.typography.bodySmall)
+            if (report.usual != null)
+                Text("На выбранный день время лучше уточнить у прихода.", style = MaterialTheme.typography.bodySmall)
+            else if (report.hours != null) Text("Начало служб смотрите в расписании.", style = MaterialTheme.typography.bodySmall)
             report.phone?.let { number ->
                 val phone = number.value
                 val formatted = if (phone.length != 12) phone else "+7 (${phone.substring(2, 5)}) " +
@@ -213,7 +220,7 @@ private fun VisitFacts(report: VisitReport, open: (String) -> Unit) {
                     VisitRow("Уточнить расписание", Icons.Default.Phone, "visit_schedule_phone", formatted) { open("tel:$phone") }
                 }
             }
-            val sources = listOfNotNull(report.hours, report.entrance, report.access, report.phone).map { it.source }.distinct()
+            val sources = (fields.mapNotNull { it.second } + listOfNotNull(report.phone)).map { it.source }.distinct()
             sources.forEachIndexed { index, page ->
                 TextButton(onClick = { open(page) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .testTag("visit_proof_$index")) {
@@ -225,7 +232,13 @@ private fun VisitFacts(report: VisitReport, open: (String) -> Unit) {
 }
 
 @Composable
-internal fun ClarifyScheduleSheet(date: LocalDate, phone: String, url: String?, poster: (@Composable () -> Unit)?,
+internal fun ChurchObservationAction(tag: String, onHere: () -> Unit) {
+    ArrivalAction("Я уже в храме", Icons.Default.Hearing, onHere, Modifier.testTag(tag),
+        subtitle = "Найти текст по словам или рисунку")
+}
+
+@Composable
+internal fun ClarifyScheduleSheet(date: LocalDate, phone: String, links: List<ChurchSourceLink>, poster: (@Composable () -> Unit)?,
     open: (String) -> Unit, onClose: () -> Unit, onKnown: (() -> Unit)?, onHere: (() -> Unit)?,
     onWebsite: (() -> Unit)?, onVisit: (() -> Unit)?) {
     GuideModalSheet(onClose) {
@@ -233,17 +246,19 @@ internal fun ClarifyScheduleSheet(date: LocalDate, phone: String, url: String?, 
             .padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SheetTitle("Уточнить время", onClose, "clarify_close")
             Text(friendlyDate(date), style = MaterialTheme.typography.titleMedium)
-            if (onHere != null) ArrivalAction("Я уже в храме", Icons.Default.Hearing, onHere,
-                Modifier.testTag("clarify_now"), subtitle = "Подобрать текст по тому, что вижу и слышу")
+            if (onHere != null) ChurchObservationAction("clarify_now", onHere)
             VisitGroup {
                 parishPhone(phone)?.let { dial ->
                     VisitRow("Позвонить в храм", Icons.Default.Phone, "clarify_phone", phone) { open("tel:$dial") }
                 }
-                if (url != null) VisitRow("Сверить с сайтом прихода", Icons.Default.OpenInNew, "clarify_source", URI(url).host) { open(url) }
+                links.forEachIndexed { index, link ->
+                    VisitRow(link.kind.label, Icons.Default.OpenInNew,
+                        if (index == 0) "clarify_source" else "clarify_page", link.host) { open(link.url) }
+                }
                 if (onVisit != null && parishPhone(phone) == null)
                     VisitRow("Найти контакты", Icons.Default.Place, "clarify_visit", onClick = onVisit)
                 if (onKnown != null) VisitRow("Знаю время начала", Icons.Default.Schedule, "clarify_time", onClick = onKnown)
-                if (onWebsite != null) VisitRow(if (url == null) "Указать сайт храма" else "Другая ссылка на расписание",
+                if (onWebsite != null) VisitRow(if (links.isEmpty()) "Указать сайт храма" else "Другая ссылка на расписание",
                     Icons.Default.Edit, "clarify_website", onClick = onWebsite)
             }
             poster?.invoke()

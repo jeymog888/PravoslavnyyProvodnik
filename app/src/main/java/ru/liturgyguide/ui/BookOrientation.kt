@@ -97,22 +97,28 @@ internal fun BookSightChoices(service: String, choices: List<BookSight>, enabled
     }
 }
 
+/** Both the arrival hint and in-book search must use offsets from the same public original. */
+internal fun bookClueShortcut(book: ServiceBook, visibility: BookVisibilityScope, clue: ReadingClue,
+    target: BookClueTarget): BookWordShortcut? {
+    val chapter = book.chapters.singleOrNull { it.id == target.chapterId } ?: return null
+    val block = chapter.blocks.singleOrNull { it.id == target.blockId } ?: return null
+    if (visibility.isPrivate(block)) return null
+    val span = bookOpeningWords(block.original, target.openingStart) ?: return null
+    val hit = BookSearchHit(chapter.id, chapter.title, block.id, block.original.substring(span),
+        BookReadingMode.ORIGINAL, span.first, span.last + 1)
+    val location = BookLocatedSearchHit(book.key, book.contentHash, hit).validatedFor(book) ?: return null
+    return BookWordShortcut(clue, quotedOpening(block.original, span), location)
+}
+
 internal fun bookWordShortcuts(book: ServiceBook): List<BookWordShortcut> {
     val visibility = BookVisibilityScope.of(book)
     val targets = ReadingClue.entries.mapNotNull { clue ->
-        BookClueTarget.find(book, clue)?.let { it.blockId to (clue to it.openingStart) }
-    }.toMap()
+        BookClueTarget.find(book, clue)?.let { bookClueShortcut(book, visibility, clue, it) }
+    }.associateBy { it.location.hit.blockId }
     if (targets.isEmpty()) return emptyList()
     return buildList {
         for (chapter in book.chapters) for (block in chapter.blocks) {
-            val (clue, openingStart) = targets[block.id] ?: continue
-            if (visibility.isPrivate(block)) continue
-            val span = bookOpeningWords(block.original, openingStart) ?: continue
-            val excerpt = block.original.substring(span)
-            val hit = BookSearchHit(chapter.id, chapter.title, block.id, excerpt, BookReadingMode.ORIGINAL,
-                span.first, span.last + 1)
-            val location = BookLocatedSearchHit(book.key, book.contentHash, hit).validatedFor(book) ?: continue
-            add(BookWordShortcut(clue, quotedOpening(block.original, span), location))
+            targets[block.id]?.let { add(it) }
         }
     }
 }

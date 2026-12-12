@@ -83,6 +83,7 @@ class NoviceGuidanceFlowTest {
     @Test fun anObjectIsAnExplanationBeforeItIsAClue() {
         start()
         launch()
+        compose.onNodeWithTag("observe_PROCESSION").assertTextContains("Узнать предмет по рисунку")
         tap("observe_PROCESSION")
         compose.onNodeWithTag("observe_CENSER").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("reading_help_open").assertDoesNotExist()

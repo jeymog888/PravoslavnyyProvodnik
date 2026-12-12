@@ -2,10 +2,18 @@ package ru.liturgyguide.ui
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -17,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.liturgyguide.model.*
+import ru.liturgyguide.service.ReadingClue
 import ru.liturgyguide.service.book.*
 import java.util.UUID
 import kotlin.math.abs
@@ -101,20 +110,99 @@ class BookReaderPlaybackTest {
         val button = compose.onNodeWithTag("book_play").getBoundsInRoot()
         play()
         advance(600)
-        if (compose.onAllNodesWithTag("book_faster").fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNodeWithTag("book_faster").assertHeightIsAtLeast(48.dp).performClick()
-            advance(100)
-            compose.onNodeWithTag("book_tempo").assertTextEquals("190 слов/мин")
-            compose.onNodeWithTag("book_slower").performClick()
-            advance(100)
-            compose.onNodeWithTag("book_tempo").assertTextEquals("180 слов/мин")
-            compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Остановить прокрутку")
-            assertEquals(button.bottom, compose.onNodeWithTag("book_play").getBoundsInRoot().bottom)
-            captureReadingScreen("41-tempo")
-        }
+        compose.onNodeWithTag("book_faster").assertHeightIsAtLeast(48.dp).performClick()
+        advance(100)
+        compose.onNodeWithTag("book_tempo").assertTextEquals("190 слов/мин")
+        compose.onNodeWithTag("book_slower").performClick()
+        advance(100)
+        compose.onNodeWithTag("book_tempo").assertTextEquals("180 слов/мин")
+        compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Остановить прокрутку")
+        assertEquals(button.bottom, compose.onNodeWithTag("book_play").getBoundsInRoot().bottom)
+        captureReadingScreen("41-tempo")
         compose.onNodeWithTag("book_play").performClick()
         advance(700)
         assertCanReturnToPausedLine(saved(), paragraphTop())
+    }
+
+    @Test fun compactLargeTypeKeepsTheTempoAndPauseWithinReach() {
+        launch(height = 480.dp, fontScale = 2f, dark = true, rate = 344)
+        compose.mainClock.autoAdvance = false
+        val pause = compose.onNodeWithTag("book_play").getBoundsInRoot()
+        val before = paragraphTop()
+        play()
+        advance(600)
+        assertTempo(344)
+        assertEquals(pause, compose.onNodeWithTag("book_play").getBoundsInRoot())
+        assertTrue(paragraphTop() < before - 4.dp)
+        captureReadingScreen("60-compact-tempo")
+        compose.onNodeWithTag("book_faster").performClick()
+        advance(100)
+        assertTempo(354)
+        compose.onNodeWithTag("book_faster").performClick()
+        advance(100)
+        assertTempo(360)
+        compose.onNodeWithTag("book_faster").assertIsNotEnabled()
+        compose.onNodeWithTag("book_slower").performClick()
+        advance(100)
+        assertTempo(350)
+        compose.onNodeWithTag("book_content").performTouchInput { click(center) }
+        advance(700)
+        assertPaused()
+        assertEquals(350, saved().wordsPerMinute)
+        val stopped = paragraphTop()
+        advance(1_000)
+        assertEquals(stopped, paragraphTop())
+    }
+
+    @Test fun shortWindowKeepsMinimumTempoAndTheReadingVisible() {
+        launch(height = 360.dp, fontScale = 2f, rate = 34, mode = BookReadingMode.RUSSIAN,
+            clue = ReadingClue.CHERUBIC)
+        compose.onNodeWithTag("book_clue_open").assertIsDisplayed()
+            .assertTextContains("К Херувимской песне · оригинал")
+        assertEquals("long-prayer", saved().blockId)
+        compose.mainClock.autoAdvance = false
+        play()
+        compose.onNodeWithTag("book_clue_open").assertDoesNotExist()
+        assertTempo(34)
+        compose.onNodeWithTag("book_content").assertHeightIsAtLeast(100.dp)
+        val before = paragraphTop()
+        advance(1_000)
+        assertTrue(paragraphTop() < before)
+        compose.onNodeWithTag("book_slower").performClick()
+        advance(100)
+        assertTempo(30)
+        compose.onNodeWithTag("book_slower").assertIsNotEnabled()
+        compose.onNodeWithTag("book_faster").performClick()
+        advance(100)
+        assertTempo(40)
+        compose.onNodeWithTag("book_play").performClick()
+        advance(700)
+        assertPaused()
+        assertEquals(40, saved().wordsPerMinute)
+        assertEquals("long-prayer", saved().blockId)
+        assertEquals(BookReadingMode.RUSSIAN, saved().mode)
+        compose.onNodeWithTag("book_tempo").assertDoesNotExist()
+        compose.onNodeWithTag("book_clue_open").assertIsDisplayed().assertIsEnabled().performClick()
+        advance(850)
+        assertPaused()
+        assertEquals("cherubic-opening", saved().blockId)
+        assertEquals(BookReadingMode.ORIGINAL, saved().mode)
+    }
+
+    private fun assertTempo(rate: Int) {
+        compose.onNodeWithTag("book_play").assertContentDescriptionEquals("Остановить прокрутку")
+        compose.onNodeWithTag("book_content").assertIsDisplayed().assertHeightIsAtLeast(80.dp)
+        for (tag in listOf("book_slower", "book_faster", "book_play")) {
+            compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        compose.onNodeWithTag("book_tempo").assertIsDisplayed().assertTextEquals("$rate слов/мин")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                assertTrue(get(layouts))
+                val layout = layouts.single()
+                assertFalse("Tempo $rate at ${layout.size}, ${layout.lineCount} lines, " +
+                    "paragraph ${layout.multiParagraph.width} × ${layout.multiParagraph.height}", layout.hasVisualOverflow)
+            }
     }
 
     private fun assertCanReturnToPausedLine(paused: BookReadingPosition, top: Dp) {
@@ -243,13 +331,19 @@ class BookReaderPlaybackTest {
     }
 
     private fun launch(mode: BookReadingMode = BookReadingMode.ORIGINAL, chapterId: String = "reading",
-        blockId: String = "long-prayer", fraction: Float = .2f, dark: Boolean = false) {
+        blockId: String = "long-prayer", fraction: Float = .2f, dark: Boolean = false,
+        height: Dp? = null, fontScale: Float? = null, rate: Int = 180, clue: ReadingClue? = null) {
         assertTrue(store.save(BookReadingPosition(book.key, book.contentHash, parishId, blockId, chapterId,
-            fraction = fraction, mode = mode, wordsPerMinute = 180, showAltar = false)))
+            fraction = fraction, mode = mode, wordsPerMinute = rate, showAltar = false)))
         compose.setContent {
-            GuideTheme(dark) {
-                if (mounted.value) BookReaderScreen(book, parishId, store, 0, onBack = {}, onOpenUrl = {},
-                    onChooseVersion = {}, onSettings = {})
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides (fontScale?.let { Density(density.density, it) } ?: density)) {
+                GuideTheme(dark) {
+                    if (mounted.value) Box(if (height == null) Modifier else Modifier.size(320.dp, height)) {
+                        BookReaderScreen(book, parishId, store, 0, onBack = {}, onOpenUrl = {},
+                            onChooseVersion = {}, onSettings = {}, readingClue = clue)
+                    }
+                }
             }
         }
         settle()
@@ -290,6 +384,8 @@ class BookReaderPlaybackTest {
             BookChapter("reading", "Общая молитва", "Вместе благодарим Бога и просим помощи", listOf(
                 prayer("long-prayer", "Господи, помоги нам сохранить мир и любовь в наших сердцах. ".repeat(100),
                     "Господь, помоги нам жить в мире, беречь друг друга и совершать добрые дела. ".repeat(110)))),
+            BookChapter("cherubic", "Херувимская песнь", "Хор поёт", listOf(
+                prayer("cherubic-opening", "Иже Херувимы тайно образующе и Животворящей Троице…"))),
             BookChapter("ending", "Завершение", "Продолжаем молитву делами", (1..6).map {
                 prayer("ending-$it", "Благодарим Тебя за помощь и просим научить нас добру. ".repeat(4)) })
         )
