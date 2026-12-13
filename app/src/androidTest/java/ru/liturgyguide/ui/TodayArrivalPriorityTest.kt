@@ -81,6 +81,50 @@ class TodayArrivalPriorityTest {
         return compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
     }
 
+    private fun publishAtNine() {
+        val publication = SchedulePublication(church.id, church.timezone, "https://parish.example/", source, now.toString(),
+            listOf(InternetService("2026-11-13", "09:00", "Литургия", "liturgy")))
+        compose.runOnIdle {
+            state.value = InternetScheduleState(church.id, InternetScheduleStatus.READY, website = "https://parish.example/",
+                sourceUrl = source, checkedAt = now.toString(), publication = publication)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun firstTouchCanFinishWhenTheScheduleAppearsBeforeLift() {
+        state.value = InternetScheduleState(church.id, loading = true)
+        launch()
+        val ask = compose.onNodeWithTag("today_correct_service").assertIsDisplayed()
+        val initial = ask.getUnclippedBoundsInRoot()
+        val identity = ask.fetchSemanticsNode().id
+        ask.performTouchInput { down(center) }
+        publishAtNine()
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reading_help_close").assertIsDisplayed().performClick()
+        ask.assertIsDisplayed()
+        assertEquals(identity, ask.fetchSemanticsNode().id)
+        assertEquals(initial, ask.getUnclippedBoundsInRoot())
+        captureReadingScreen("100-first-touch")
+        show("today_service_time").assertTextEquals("09:00")
+        compose.onNodeWithTag("main_content").performScrollToIndex(0)
+        show("today_day_tomorrow").performClick()
+        compose.onNodeWithTag("today_late_schedule").assertDoesNotExist()
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test fun arrivalWithoutInteractionPrioritisesThePublishedService() {
+        state.value = InternetScheduleState(church.id, loading = true)
+        launch()
+        compose.onNodeWithTag("today_correct_service").assertIsDisplayed()
+        publishAtNine()
+        compose.onNodeWithText("Узнать службу").assertDoesNotExist()
+        compose.onNodeWithTag("open_service_book").assertIsDisplayed()
+        compose.onNodeWithTag("today_late_schedule").assertDoesNotExist()
+        compose.onNodeWithTag("today_service_time").assertIsDisplayed().assertTextEquals("09:00")
+        captureReadingScreen("101-no-touch")
+    }
+
     @Test fun anObservationBeatsTheMorningGuessAndSurvivesAFailedLookup() {
         state.value = InternetScheduleState(church.id, loading = true)
         launch()

@@ -1,5 +1,7 @@
 package ru.liturgyguide.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -15,6 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -98,13 +102,29 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
     } else null
     // A later publication is a secondary offer for another date. Never let it displace today's help.
     val readingIdentity = remember(church) { church?.let(ScheduleEntityIdentity::fingerprint) }
+    val promptOwner = "$readingIdentity|$date"
+    val canRetainReading by rememberUpdatedState(featured == null)
+    var pressingReading by remember(promptOwner) { mutableStateOf(false) }
+    // Observe the card without consuming the button's touch or the list's drag.
+    val trackReading = Modifier.pointerInput(promptOwner) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            pressingReading = canRetainReading
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                pressingReading = false
+            }
+        }
+    }
     val readingBeforeSchedule = rememberReadingBeforeSchedule(listState, readingIdentity, date, featured != null,
-        readingKey = "today_reading", personalKey = "today_personal")
+        readingKey = "today_reading", personalKey = "today_personal", pressingReading = pressingReading)
     val previousPrompt = rememberReachedPrompt(readingIdentity, date, guidance, featured != null,
         readingBeforeSchedule, personalStart != null)
     // Keep an already reached question and its list action together if the first
     // confirmed time appears. Never carry the prompt across dates, parishes or personal choices.
-    val promptOwner = "$readingIdentity|$date"
     var questionOwner by rememberSaveable(promptOwner) { mutableStateOf<String?>(null) }
     val showQuestion = readingBeforeSchedule && personalStart == null && date == today && guidance != null &&
         (if (featured == null) guidance.regular.isEmpty() && guidance.prompt(date) == null
@@ -237,7 +257,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                 val showHint = personalStart == null && (featured == null || lateSchedule)
                 if (showHint && guidance != null) {
                     item(key = "today_reading") {
-                        ArrivalCard(Modifier.testTag("today_reading_card")) {
+                        ArrivalCard(trackReading.testTag("today_reading_card")) {
                             if (showQuestion) ReadingByObservation("today", correct, choose, wide)
                             else {
                                 // A pattern or a reading suggestion is not a dated service.
@@ -264,7 +284,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                     val hasText = personalStart != null || kind != null || previousPrompt != null ||
                         (showHint && guidance?.prompt(date) != null)
                     item(key = if (showHint) "today_other_texts" else "today_reading") {
-                        Box(if (showHint) Modifier else Modifier.testTag("today_reading_card")) {
+                        Box(if (showHint) trackReading else Modifier.testTag("today_reading_card")) {
                             ArrivalAction(if (hasText) "Выбрать другой текст" else "Открыть список служб",
                                 Icons.Default.MenuBook, choose, Modifier.testTag("today_other_services"))
                         }
@@ -314,9 +334,11 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                 item(key = "today_days") {
                     ServiceDays(today, date, "today_day", onSourceSearchInteraction, church = church,
                         state = ownState, now = now, onOpenService = onOpenService ?: { open(it) }) { selectDay(it) }
-                    if (loading || (date == today && featured == null && personalStart == null && sourceSearchActive == null)) {
+                    if (loading || (date == today && (featured == null || lateSchedule) && personalStart == null && sourceSearchActive == null)) {
                         val status = when {
                             loading -> loadingTitle
+                            lateSchedule && featured != null -> if (schedule?.saved == true) "Сохранённое время · ${featured.time}"
+                                else "В расписании · ${featured.time}"
                             ownState?.publicationRejected == true -> "Уточните время у прихода"
                             ownState?.sourceHasWithdrawals == true -> "В расписании есть изменения"
                             ownState?.sourceChangeBlock == ScheduleSourceChangeBlock.CONFLICT -> "Сайт не подходит этому храму"

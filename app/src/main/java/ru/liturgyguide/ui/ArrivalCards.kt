@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.collect
 @Composable
 internal fun rememberReadingBeforeSchedule(
     listState: LazyListState, parishId: String?, date: LocalDate, hasPublishedService: Boolean,
-    readingKey: String, personalKey: String
+    readingKey: String, personalKey: String, pressingReading: Boolean = false
 ): Boolean {
     val owner = parishId.orEmpty() + "\u0000" + date.toString()
     // Save the owner too: rememberSaveable inputs alone are not checked against
@@ -66,7 +66,12 @@ internal fun rememberReadingBeforeSchedule(
     }
     // Moving an already visible reading item behind a publication can make its old
     // offset impossible at the end of the list. Stable keys alone cannot prevent that clamp.
-    return !hasPublishedService || reachedOwner == owner
+    // A first touch can start before any scroll. Commit the position only if a
+    // publication actually arrives during that gesture. Idle visitors still see it first.
+    if (pressingReading && hasPublishedService && reachedOwner != owner) {
+        SideEffect { reachedOwner = owner }
+    }
+    return !hasPublishedService || pressingReading || reachedOwner == owner
 }
 
 /** A selected day stays a selected day. A future occurrence never silently replaces its date. */
