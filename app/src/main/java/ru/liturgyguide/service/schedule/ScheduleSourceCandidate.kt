@@ -38,11 +38,24 @@ internal val ScheduleSourceCandidate.explicitConflict: Boolean
 internal fun ScheduleCandidateDiscovery.evidenceRows(): List<ScheduleSourceCandidate> =
     if (overflowConflicts.isEmpty()) candidates else candidates + overflowConflicts.filter { it.explicitConflict }
 
+/** Preserve contradictions before distinctBy(id) discards the second map row.
+ * The rows remain vetoes, but cannot corroborate a parent monastery. */
+internal fun List<ScheduleSourceCandidate>.markConflictingMapDetails(): List<ScheduleSourceCandidate> {
+    val groups = filter { it.provider == OfficialMapCandidateProvider.PROVIDER && it.explicitConflict }.groupBy { it.id }
+    val ambiguous = groups.filterValues { rows ->
+        val first = rows.first()
+        rows.any { it.conflictingMapDetails || it.name != first.name || it.address != first.address ||
+            it.latitude != first.latitude || it.longitude != first.longitude || it.evidenceUrl != first.evidenceUrl }
+    }
+    if (ambiguous.isEmpty()) return this
+    return map { if (it.explicitConflict && it.id in ambiguous) it.copy(conflictingMapDetails = true) else it }
+}
+
 /** Reclaim a negative even if a provider merge already selected a positive
  * with the same ID or filled all twenty display slots. Never promote overflow. */
 internal fun ScheduleCandidateDiscovery.retainingConflicts(parish: Parish,
     raw: List<ScheduleSourceCandidate>): ScheduleCandidateDiscovery {
-    val conflicts = raw.filter { it.explicitConflict && it.validFor(parish) }.distinctBy { it.id }
+    val conflicts = raw.filter { it.explicitConflict && it.validFor(parish) }.markConflictingMapDetails().distinctBy { it.id }
     if (conflicts.isEmpty()) return this
     val rows = (conflicts + candidates).distinctBy { it.id }.take(20)
     return copy(candidates = rows, overflowConflicts = conflicts.drop(20),
@@ -82,6 +95,8 @@ data class ScheduleSourceCandidate(
     val geometryEvidence: ScheduleGeometryEvidence? = null,
     // Candidate facts only; never used as the transient foreign-image witness.
     val ownContact: OwnContactCandidateMetadata? = null,
+    // Same map id and URL, contradictory descriptions. Older cache entries default to false.
+    val conflictingMapDetails: Boolean = false,
 ) {
     val id: String get() = sha("$provider\u0000$providerObjectId\u0000$sourceUrl")
 

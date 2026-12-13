@@ -31,6 +31,29 @@ internal fun candidateCoversSource(candidate: ScheduleSourceCandidate, requested
         (path == root || path.startsWith(root.trimEnd('/') + "/"))
 }.getOrDefault(false)
 
+/** A map entry for a monastery is not its church. Only a fresh, independent
+ * single-church proof can attribute the exact timetable it already read.
+ * The map conflict remains in force for the homepage, siblings and manual input. */
+internal fun ScheduleSourceCandidate.identifiesVerifiedParent(parish: Parish, site: ScheduleSite): Boolean {
+    if (!explicitConflict || conflictingMapDetails || provider != OfficialMapCandidateProvider.PROVIDER) return false
+    val binding = site.binding ?: return false
+    val proof = binding.childChurchOwnSiteProof ?: return false
+    val response = site.observedSchedule ?: return false
+    if (providerObjectId != proof.ownMapEntityId || evidenceUrl != "${OfficialMapCandidateProvider.HOME}?infoid=$providerObjectId" ||
+        name != proof.ownMapName || latitude != proof.ownLatitude || longitude != proof.ownLongitude ||
+        currentContactUrl.isNotEmpty() || !validFor(parish)) return false
+    val building = PalomnikStreetAddress.parse(address) ?: return false
+    val contact = PalomnikStreetAddress.parse(proof.ownAddress) ?: return false
+    val city = ChildChurchRelation.city(address) ?: return false
+    if (city != ChildChurchRelation.city(proof.ownAddress) || !building.sameBuilding(contact)) return false
+    if (site.url != proof.scheduleRequestedUrl || site.url != proof.scheduleFinalUrl || site.url != response.url ||
+        !binding.validFor(parish, site.url, site.evidenceUrl)) return false
+    val table = URI(site.url)
+    if (table.rawPath.isNullOrBlank() || table.rawPath == "/" || table.rawQuery != null || table.rawFragment != null ||
+        table.port != -1 || sourceUrl !in setOf("https://${table.host}/", "http://${table.host}/")) return false
+    return proof.scheduleSha256 == MonasteryChurchSiteVerifier.sha(response.bytes)
+}
+
 /** Until dated tombstones exist, preserve actual withdrawal history across source switches. */
 internal fun candidateChangeBlockedByHistory(state: InternetScheduleState, candidate: ScheduleSourceCandidate): Boolean =
     state.sourceHasWithdrawals &&

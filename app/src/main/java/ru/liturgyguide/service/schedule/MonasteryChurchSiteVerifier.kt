@@ -71,7 +71,9 @@ internal class MonasteryChurchSiteVerifier(private val transport: ScheduleTransp
                     ScheduleBindingMethod.CHILD_CHURCH_OWN_SITE, ScheduleEntityScope.MONASTERY).copy(childChurchOwnSiteProof = proof)
                 currentCoroutineContext().ensureActive()
                 if (!binding.validFor(parish, schedule.url, candidate.articleUrl)) return@withTimeoutOrNull ChildChurchSiteCheck.Rejected
-                ChildChurchSiteCheck.Confirmed(ScheduleSite(schedule.url, candidate.articleUrl, candidate.parentTitle, binding))
+                // Import the response whose hash the three-page proof actually covers.
+                ChildChurchSiteCheck.Confirmed(ScheduleSite(schedule.url, candidate.articleUrl, candidate.parentTitle,
+                    binding, observedSchedule = schedule.response))
             } ?: ChildChurchSiteCheck.Unavailable(observedSchedule)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { ChildChurchSiteCheck.Unavailable(observedSchedule) }

@@ -71,6 +71,157 @@ class ChildChurchOwnSiteTest {
         override fun write(parishId: String, value: String) { values[parishId] = value }
     }
 
+    // The map lists a monastery, whereas the selected OSM object is its church. Only
+    // the existing independent article + own pages can prove the exclusive relationship.
+    private fun parentMapRow() = ScheduleSourceCandidate(
+        selectedIdentity = ScheduleEntityIdentity.fingerprint(parish()), provider = OfficialMapCandidateProvider.PROVIDER,
+        providerLabel = "Официальная карта храмов", providerObjectId = "36778", name = ownName,
+        address = "Россия, Новосибирская область, г. Новосибирск, ул. Немировича-Данченко 120/1",
+        sourceUrl = "http://nskmonastyr.cerkov.ru/", evidenceUrl = "https://map.patriarchia.ru/?infoid=36778",
+        evidenceSha256 = "a".repeat(64), checkedAt = now.toString(), latitude = 54.975491, longitude = 82.908653,
+        outcome = ScheduleIdentityOutcome.CONFLICT, reason = "Карточка относится к другому виду места богослужения")
+
+    private fun repositoryWithMap(network: Source, cache: Cache, rows: List<ScheduleSourceCandidate>): InternetScheduleRepository {
+        rows.forEach { assertTrue(it.validFor(parish()) && it.explicitConflict && !it.canConfirm(parish())) }
+        val provider = ScheduleCandidateProvider { _, _ ->
+            ScheduleCandidateDiscovery(rows.take(20), rows.map { it.provider + ":" + it.providerObjectId },
+                incomplete = true, unavailable = true, overflowConflicts = rows.drop(20))
+        }
+        return InternetScheduleRepository(network, cache,
+            siteResolver = OpenScheduleSiteResolver(network, candidateProvider = provider, clock = clock))
+    }
+
+    @Test fun `a cold visit and a separate forced refresh recover only the independently proved church`() = runBlocking {
+        val parent = parentMapRow()
+        val selected = parish()
+        assertTrue(candidateCoversSource(parent, source))
+        for (visit in listOf(true, false)) {
+            val network = Source()
+            val cache = Cache()
+            val repo = repositoryWithMap(network, cache, listOf(parent))
+            val state = if (visit) repo.refreshForVisit(selected, now) else repo.refresh(selected, now, force = true)
+            assertEquals("cold visit=$visit", InternetScheduleStatus.READY, state.status)
+            assertTrue(state.sourceCandidates.any { it.id == parent.id && it.explicitConflict })
+            assertEquals(source, state.website)
+            assertEquals(article, state.siteEvidenceUrl)
+            val binding = requireNotNull(state.siteBinding)
+            assertEquals(ScheduleBindingMethod.CHILD_CHURCH_OWN_SITE, binding.method)
+            assertTrue(binding.validFor(selected, source, article))
+            assertEquals(parent.providerObjectId, binding.childChurchOwnSiteProof?.ownMapEntityId)
+            assertTrue(network.calls.containsAll(listOf(source, about, contact)))
+            assertEquals(listOf("08:30", "17:00"), requireNotNull(state.publication)
+                .forDate(LocalDate.of(2026, 11, 13)).map { it.time })
+
+            val reopened = repositoryWithMap(network, cache, listOf(parent))
+            network.calls.clear()
+            assertEquals(state, reopened.cached(selected))
+            assertEquals(state, reopened.refreshForVisit(selected, now.plusSeconds(5)))
+            assertTrue(network.calls.isEmpty())
+            network.pages[source] = network.pages.getValue(source).replace("17:00", "18:00")
+            val next = reopened.refresh(selected, now.plusSeconds(60), force = true)
+            assertEquals(InternetScheduleStatus.READY, next.status)
+            assertTrue(network.calls.containsAll(listOf(source, about, contact)))
+            assertEquals("Import only the verified response", 1, network.calls.count { it == source })
+            assertEquals(listOf("08:30", "18:00"), requireNotNull(next.publication)
+                .forDate(LocalDate.of(2026, 11, 13)).map { it.time })
+            assertEquals(next, reopened.cached(selected))
+        }
+    }
+
+    @Test fun `the parent exception does not authorize an attachment on a different host`() = runBlocking {
+        val link = "https://files.example.org/raspisanie.pdf"
+        val body = fixture("nsk-schedule.html").replace("</body>",
+            """<a href="$link">Расписание богослужений</a></body>""")
+        assertTrue(ScheduleDocumentLinks.find(Jsoup.parse(body, source)).any { it.url == link })
+        val network = Source().apply { pages[source] = body }
+        val state = repositoryWithMap(network, Cache(), listOf(parentMapRow())).refreshForVisit(parish(), now)
+        assertFalse(network.calls.contains(link))
+        assertEquals(source, requireNotNull(state.publication).sourceUrl)
+        assertEquals(1, network.calls.count { it == source })
+        assertNull(state.regularSchedule)
+    }
+
+    @Test fun `a similar conflicting map entry cannot borrow the verified monastery evidence`() = runBlocking {
+        val parent = parentMapRow()
+        val other = parent.copy(providerObjectId = "36779", evidenceUrl = "https://map.patriarchia.ru/?infoid=36779")
+        val cases = listOf(other, parent.copy(name = "Мужской монастырь святителя Николая"),
+            parent.copy(latitude = 54.978491), parent.copy(address = parent.address.replace("120/1", "120/2")),
+            parent.copy(evidenceUrl = "https://directory.example/?infoid=36778"),
+            parent.copy(sourceUrl = "https://www.nskmonastyr.cerkov.ru/"),
+            parent.copy(sourceUrl = source))
+        val moved = parent.copy(latitude = 54.978491)
+        for (rows in cases.map { listOf(it) } + listOf(listOf(parent, other), listOf(other, parent),
+            listOf(parent, moved), listOf(moved, parent))) {
+            val network = Source()
+            val repo = repositoryWithMap(network, Cache(), rows)
+            assertTrue(rows.all { candidateCoversSource(it, source) })
+            val state = repo.refreshForVisit(parish(), now)
+            assertTrue(network.calls.containsAll(listOf(source, about, contact)))
+            assertNull("Conflicting map evidence must still block import: $rows", state.publication)
+            assertNull(repo.cached(parish()).publication)
+            assertNotEquals(InternetScheduleStatus.READY, state.status)
+        }
+    }
+
+    @Test fun `a parent beyond the display limit remains a veto for manual URLs after reopening`() = runBlocking {
+        val parent = parentMapRow()
+        val network = Source()
+        val cache = Cache()
+        val selected = parish()
+        val rows = (1..20).map { parent.copy(providerObjectId = it.toString(), sourceUrl = "https://other$it.example.org/") } + parent
+        val state = repositoryWithMap(network, cache, rows).refreshForVisit(selected, now)
+        assertEquals(InternetScheduleStatus.READY, state.status)
+        val reopened = repositoryWithMap(network, cache, emptyList())
+        val saved = reopened.cached(selected)
+        assertEquals(20, saved.sourceCandidates.size)
+        assertTrue(saved.sourceCandidates.any { it.id == parent.id && it.explicitConflict })
+        val manual = reopened.refresh(selected, now.plusSeconds(5), force = true, sourceOverride = parent.sourceUrl)
+        assertEquals(ScheduleSourceChangeBlock.CONFLICT, manual.sourceChangeBlock)
+        assertTrue(parent.sourceUrl !in network.calls)
+    }
+
+    @Test fun `a conflict exception neither authorizes a different path nor survives loss of the exclusive relationship`() = runBlocking {
+        val parent = parentMapRow()
+        val network = Source()
+        val selected = parish()
+        val repo = repositoryWithMap(network, Cache(), listOf(parent))
+        val accepted = repo.refreshForVisit(selected, now)
+        assertEquals(InternetScheduleStatus.READY, accepted.status)
+        network.pages[about] = network.pages.getValue(about).replace("принадлежит только храм", "принадлежит храм")
+        val unverified = repo.refresh(selected, now.plusSeconds(60), force = true)
+        assertTrue(unverified.sourceNeedsVerification)
+        assertNull(unverified.publication)
+        assertNull(repo.cached(selected).publication)
+
+        val redirect = Source()
+        redirect.rewrite = { requested, page ->
+            if (requested == source) page.copy(url = "https://nskmonastyr.cerkov.ru/other/")
+            else page
+        }
+        val moved = repositoryWithMap(redirect, Cache(), listOf(parent))
+        val state = moved.refreshForVisit(selected, now)
+        assertTrue("The requested schedule must exercise the redirect", source in redirect.calls)
+        assertNull(state.publication)
+        assertNull(moved.cached(selected).publication)
+    }
+
+    @Test fun `manually entering the monastery path cannot bypass the map conflict`() = runBlocking {
+        val parent = parentMapRow()
+        val selected = parish()
+        val network = Source()
+        val cache = Cache()
+        val repo = repositoryWithMap(network, cache, listOf(parent))
+        cache.write(selected.id, ScheduleCacheCodec.encode(repo.cached(selected).copy(
+            checkedAt = now.toString(), status = InternetScheduleStatus.NO_WEBSITE,
+            sourceCandidates = listOf(parent), candidateSearchIdentity = parent.selectedIdentity)))
+        assertTrue(repo.cached(selected).sourceCandidates.single().explicitConflict)
+        val manual = repo.refresh(selected, now, force = true, sourceOverride = source)
+        assertEquals(ScheduleSourceChangeBlock.CONFLICT, manual.sourceChangeBlock)
+        assertNull(manual.publication)
+        assertNull(manual.siteBinding)
+        assertTrue(network.calls.isEmpty())
+    }
+
     @Test fun `real raw source resolves automatically imports actual current blocks and reopens exact committed cache offline`() = runBlocking {
         val network = Source(); val cache = Cache(); val selected = parish()
         val repository = InternetScheduleRepository(network, cache)
