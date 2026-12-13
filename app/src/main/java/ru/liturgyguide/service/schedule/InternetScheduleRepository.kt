@@ -457,6 +457,18 @@ class InternetScheduleRepository(
         // the same ID or the persistent list is already full.
         val observedConflicts = linkedMapOf<String, ScheduleSourceCandidate>()
         var sessionCandidates = sourceCandidates
+        // A second lookup (e.g. timetable still being prepared) rebuilds the
+        // display cache. Retain the vetoes that affected this visit, using the
+        // latest merged rows, not a stale copy of their evidence.
+        val retainedVetoIds = mutableSetOf<String>()
+        fun displayCandidates(): List<ScheduleSourceCandidate> {
+            if (sessionCandidates.size <= 20 || retainedVetoIds.isEmpty()) return sessionCandidates.take(20)
+            val (protected, remaining) = sessionCandidates.partition { it.explicitConflict && it.id in retainedVetoIds }
+            return (protected + remaining).take(20)
+        }
+        fun retainVeto(row: ScheduleSourceCandidate) {
+            if (row.explicitConflict && retainedVetoIds.add(row.id)) sourceCandidates = displayCandidates()
+        }
         var candidateUnavailable = previous.candidateSearchUnavailable
         var candidateObservedIds = previous.candidateObservedIds
         var candidateIncomplete = previous.candidateSearchIncomplete
@@ -464,7 +476,7 @@ class InternetScheduleRepository(
             val rows = found.evidenceRows()
             sessionCandidates = combinedCandidateEvidence(parish, sessionCandidates, rows + observedConflicts.values)
             for (row in rows) if (row.explicitConflict && row.validFor(parish)) observedConflicts[row.id] = row
-            sourceCandidates = sessionCandidates.take(20)
+            sourceCandidates = displayCandidates()
             candidateUnavailable = found.unavailable
             if (found.observedIds.isNotEmpty()) candidateObservedIds = found.observedIds.take(200)
             candidateIncomplete = found.incomplete
@@ -508,7 +520,7 @@ class InternetScheduleRepository(
                 ScheduleEntityIdentity.scope(parish.name)).copy(candidateConfirmation = confirmation)
             require(requireNotNull(binding).validFor(parish, confirmedCandidate.sourceUrl, confirmedCandidate.evidenceUrl))
             sessionCandidates = combinedCandidateEvidence(parish, sessionCandidates, listOf(confirmedCandidate))
-            sourceCandidates = sessionCandidates.take(20)
+            sourceCandidates = displayCandidates()
             needsVerification = false
         }
         var prefetchedSchedule: ScheduleResponse? = null
@@ -541,7 +553,7 @@ class InternetScheduleRepository(
             val row = sessionCandidates.singleOrNull { it.explicitConflict && candidateCoversSource(it, site.url) } ?: return
             if (row.id in previous.dismissedCandidateIds || !row.identifiesVerifiedParent(parish, site)) return
             // Never drop the negative from the persisted list when it came from overflow.
-            if (sourceCandidates.none { it.id == row.id }) sourceCandidates = listOf(row) + sourceCandidates.take(19)
+            retainVeto(row)
             verifiedParent = site.url to row
         }
         fun conflicts(row: ScheduleSourceCandidate, url: String) =
@@ -555,8 +567,7 @@ class InternetScheduleRepository(
             if (veto != null) {
                 // Prefer retaining the reason this very endpoint was rejected,
                 // even if twenty unrelated conflicts filled the display list.
-                if (veto.explicitConflict && sourceCandidates.none { it.id == veto.id })
-                    sourceCandidates = listOf(veto) + sourceCandidates.take(19)
+                retainVeto(veto)
                 return true
             }
             // A visit may use an independent proof, never manufacture a user's

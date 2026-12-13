@@ -180,6 +180,27 @@ class ChildChurchOwnSiteTest {
         assertTrue(parent.sourceUrl !in network.calls)
     }
 
+    @Test fun `a parent beyond the display limit still blocks manual input after a second lookup with no timetable`() = runBlocking {
+        val parent = parentMapRow()
+        val network = Source()
+        val page = Jsoup.parse(network.pages.getValue(source), source)
+        page.select("article .entry-content").single().text("Расписание готовится")
+        network.pages[source] = page.outerHtml()
+        val cache = Cache()
+        val selected = parish()
+        val rows = (1..20).map { parent.copy(providerObjectId = it.toString(), sourceUrl = "https://other$it.example.org/") } + parent
+        val state = repositoryWithMap(network, cache, rows).refreshForVisit(selected, now)
+        assertNull(state.publication)
+        assertTrue(network.calls.containsAll(listOf(source, about, contact)))
+        val reopened = repositoryWithMap(network, cache, emptyList())
+        val saved = reopened.cached(selected)
+        assertEquals(20, saved.sourceCandidates.size)
+        assertTrue(saved.sourceCandidates.any { it.id == parent.id && it.explicitConflict })
+        val manual = reopened.refresh(selected, now.plusSeconds(5), force = true, sourceOverride = parent.sourceUrl)
+        assertEquals(ScheduleSourceChangeBlock.CONFLICT, manual.sourceChangeBlock)
+        assertTrue(parent.sourceUrl !in network.calls)
+    }
+
     @Test fun `a conflict exception neither authorizes a different path nor survives loss of the exclusive relationship`() = runBlocking {
         val parent = parentMapRow()
         val network = Source()
