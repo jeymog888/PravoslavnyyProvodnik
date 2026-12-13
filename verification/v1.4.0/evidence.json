@@ -1,0 +1,1925 @@
+{
+  "date": "2026-12-13T04:56:43+03:00",
+  "version": "1.4.0",
+  "code": 21,
+  "designHandoff": "3e308c886d9d0ed72296561b0f4860a372ff3e74",
+  "plan": "73f127f50dd308471f7fd164f3be31d0f4ad5dc4",
+  "candidate": "d223d6bc63b8dcd7bfb4ecaf595b7bd9ae0bcda3",
+  "trees": {
+    "androidTest": "1ccf1991e03ad8b5b1790c2a407e34475629e7f3",
+    "test": "aee669f51d77daa4b7a685d2d336d05c90964245",
+    "main": "ca0c3b10b4052a927e6a20d7a1b412c02ee75056"
+  },
+  "package": {
+    "status": "PASS",
+    "apk": "Feoria-1.4.0.apk",
+    "bytes": 54326339,
+    "sha256": "7749409465ef10e62fdd9aec3d9970f0d5ba252db94164f6f0c2dbd765edfe13",
+    "expected_sha256": "7749409465ef10e62fdd9aec3d9970f0d5ba252db94164f6f0c2dbd765edfe13",
+    "build_tools": "34.0.0",
+    "java": "openjdk 17.0.21 2026-10-20",
+    "signers": 1,
+    "cert_sha256": "bb0ea3162b2129b7411ed3a15956c6f2065c685574c1caa24fb260e452ef5247",
+    "schemes": [
+      "v2"
+    ],
+    "package": "ru.liturgyguide",
+    "version_name": "1.4.0",
+    "version_code": 21,
+    "label": "Феория",
+    "launcher": [
+      "ru.liturgyguide.ui.MainActivity",
+      "Феория"
+    ],
+    "min_target_sdk": [
+      26,
+      35
+    ],
+    "debuggable": false,
+    "testOnly": false,
+    "allowBackup": false,
+    "permissions": [
+      "android.permission.ACCESS_COARSE_LOCATION",
+      "android.permission.ACCESS_FINE_LOCATION",
+      "android.permission.INTERNET",
+      "android.permission.RECORD_AUDIO",
+      "ru.liturgyguide.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+    ],
+    "assets": {
+      "assets/discovery/churches-ru.json": "3002f107dc408eec1fcebd31d53d9373b9ac5af6f1fcaf5094d35615e9abc31d",
+      "assets/discovery/places-ru.json": "744c2a01cdc6899ddf5b2ce56792314b7090e1e02770949b3da672decc92ca1e",
+      "assets/ocr/rus.traineddata": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225"
+    },
+    "native": {
+      "lib/arm64-v8a/libandroidx.graphics.path.so": {
+        "zip_offset": 16023552,
+        "min_load_alignment": 16384,
+        "loads": 3
+      },
+      "lib/arm64-v8a/libjpeg.so": {
+        "zip_offset": 16039936,
+        "min_load_alignment": 16384,
+        "loads": 2
+      },
+      "lib/arm64-v8a/libleptonica.so": {
+        "zip_offset": 16302080,
+        "min_load_alignment": 16384,
+        "loads": 3
+      },
+      "lib/arm64-v8a/libpngx.so": {
+        "zip_offset": 19185664,
+        "min_load_alignment": 16384,
+        "loads": 2
+      },
+      "lib/arm64-v8a/libtesseract.so": {
+        "zip_offset": 19415040,
+        "min_load_alignment": 16384,
+        "loads": 3
+      },
+      "lib/armeabi-v7a/libandroidx.graphics.path.so": {
+        "zip_offset": 23592960,
+        "min_load_alignment": 16384,
+        "loads": 3
+      },
+      "lib/armeabi-v7a/libjpeg.so": {
+        "zip_offset": 23609344,
+        "min_load_alignment": 4096,
+        "loads": 2
+      },
+      "lib/armeabi-v7a/libleptonica.so": {
+        "zip_offset": 23805952,
+        "min_load_alignment": 4096,
+        "loads": 3
+      },
+      "lib/armeabi-v7a/libpngx.so": {
+        "zip_offset": 25968640,
+        "min_load_alignment": 4096,
+        "loads": 2
+      },
+      "lib/armeabi-v7a/libtesseract.so": {
+        "zip_offset": 26132480,
+        "min_load_alignment": 4096,
+        "loads": 3
+      },
+      "lib/x86/libandroidx.graphics.path.so": {
+        "zip_offset": 29147136,
+        "min_load_alignment": 16384,
+        "loads": 3
+      },
+      "lib/x86/libjpeg.so": {
+        "zip_offset": 29163520,
+        "min_load_alignment": 4096,
+        "loads": 2
+      },
+      "lib/x86/libleptonica.so": {
+        "zip_offset": 29442048,
+        "min_load_alignment": 4096,
+        "loads": 3
+      },
+      "lib/x86/libpngx.so": {
+        "zip_offset": 32423936,
+        "min_load_alignment": 4096,
+        "loads": 2
+      },
+      "lib/x86/libtesseract.so": {
+        "zip_offset": 32669696,
+        "min_load_alignment": 4096,
+        "loads": 3
+      },
+      "lib/x86_64/libandroidx.graphics.path.so": {
+        "zip_offset": 37011456,
+        "min_load_alignment": 16384,
+        "loads": 3
+      },
+      "lib/x86_64/libjpeg.so": {
+        "zip_offset": 37027840,
+        "min_load_alignment": 16384,
+        "loads": 2
+      },
+      "lib/x86_64/libleptonica.so": {
+        "zip_offset": 37322752,
+        "min_load_alignment": 16384,
+        "loads": 3
+      },
+      "lib/x86_64/libpngx.so": {
+        "zip_offset": 40435712,
+        "min_load_alignment": 16384,
+        "loads": 2
+      },
+      "lib/x86_64/libtesseract.so": {
+        "zip_offset": 40681472,
+        "min_load_alignment": 16384,
+        "loads": 3
+      }
+    },
+    "native_summary": {
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "zip_16k_count": 20,
+      "min_elf32_requirement": 4096,
+      "elf64_16k_count": 10
+    },
+    "payload": {
+      "identicalEntries": 302,
+      "manifestDigest": "66392a035746ba68d337b70aeb0a1a997fdec401f4c0fab26082a10c0c156ddd",
+      "unsignedSha256": "60808c37e884e9d95ba30fe6a325a096ea4cf19f03abe8238727e00026b662ae",
+      "zipalignPage4k": true
+    },
+    "previous": {
+      "sha256": "98caf5ea0850db9e430b6333ec93a9855edee79644e41f4b69fd4594a735bdbe",
+      "version_name": "1.2.0",
+      "version_code": 17,
+      "cert_sha256": "bb0ea3162b2129b7411ed3a15956c6f2065c685574c1caa24fb260e452ef5247",
+      "package": "ru.liturgyguide"
+    },
+    "chain": {
+      "ciDigests": {
+        "unsigned-release": {
+          "id": 16648382137,
+          "digest": "sha256:693f46357ada00258004fea9eb0875e7660d1fdb887b53ed2fb4dd496c5e0662"
+        },
+        "release-verification-reports": {
+          "id": 16648850383,
+          "digest": "sha256:3c46d53611101cbf25f30410d7f80d929a02a4c0a7a501709f94eaac17dd09c1"
+        }
+      },
+      "previousInstalledSha256": "98caf5ea0850db9e430b6333ec93a9855edee79644e41f4b69fd4594a735bdbe",
+      "signedMatchesWorkflow": true
+    },
+    "upgrade": {
+      "before": {
+        "firstInstallTime": "2026-12-13 02:51:32",
+        "lastUpdateTime": "2026-12-13 02:51:32",
+        "versionName": "1.2.0"
+      },
+      "after": {
+        "firstInstallTime": "2026-12-13 02:51:32",
+        "lastUpdateTime": "2026-12-13 04:21:06",
+        "versionName": "1.4.0"
+      },
+      "installedBytesMatch": true,
+      "device": "Emulator API 35",
+      "firstInstallPreserved": true,
+      "installationMode": "adb install -r"
+    }
+  },
+  "workflows": [
+    {
+      "code": "9de20a72c619c81700a72c33efab5d0b96786a3c",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49039066675",
+      "id": "49039066675",
+      "release": {
+        "tests": {
+          "tests": 2438,
+          "skipped": 1,
+          "failures": 1,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ]
+        },
+        "classes": 267,
+        "lint": {
+          "severity": {
+            "Warning": 19
+          },
+          "byId": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        }
+      },
+      "conclusion": "failure"
+    },
+    {
+      "code": "b525b675b8387d985b2afa2e3aba6bd30035a7c3",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49040550696",
+      "id": "49040550696",
+      "release": {
+        "tests": {
+          "tests": 2442,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ]
+        },
+        "classes": 267,
+        "lint": {
+          "severity": {
+            "Warning": 19
+          },
+          "byId": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        }
+      },
+      "conclusion": "cancelled"
+    },
+    {
+      "code": "b2e4288cfac4d4fac8a3fe56ff04158e711b3112",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49041938596",
+      "id": "49041938596",
+      "release": {
+        "tests": {
+          "tests": 2442,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ]
+        },
+        "classes": 267,
+        "lint": {
+          "severity": {
+            "Warning": 19
+          },
+          "byId": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        }
+      },
+      "conclusion": "cancelled"
+    },
+    {
+      "code": "eb347e7f347a5652f2b5543ea2263cd234d13c28",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49044174237",
+      "id": "49044174237",
+      "release": {
+        "tests": {
+          "tests": 2442,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ]
+        },
+        "classes": 267,
+        "lint": {
+          "severity": {
+            "Warning": 19
+          },
+          "byId": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        }
+      },
+      "conclusion": "failure",
+      "debug": {
+        "id": "49044174237",
+        "jvm": {
+          "tests": 2442,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ],
+          "testClasses": 267
+        },
+        "lint": {
+          "total": 19,
+          "severity": {
+            "Warning": 19
+          },
+          "issues": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        },
+        "android": {
+          "tests": 0,
+          "skipped": 0,
+          "failures": 0,
+          "errors": 0,
+          "skips": [],
+          "testClasses": 0,
+          "counts": {}
+        },
+        "preparation": {
+          "environment": "NOT_READY",
+          "recovery_count": 1,
+          "test_exit_code": null,
+          "tests_started": false,
+          "readiness": [
+            {
+              "phase": "preflight",
+              "verdict": "KNOWN_LAUNCHER_ANR",
+              "reason": "visible focused Android-owned launcher ANR",
+              "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+            },
+            {
+              "phase": "post-recovery",
+              "verdict": "NOT_READY",
+              "reason": "launcher activity lacks one matching hidden window"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "f81bb99afd53ac0e6dfed9f41cd8bb30ee628e8a",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49045536767",
+      "id": "49045536767",
+      "release": {
+        "tests": {
+          "tests": 2442,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ]
+        },
+        "classes": 267,
+        "lint": {
+          "severity": {
+            "Warning": 19
+          },
+          "byId": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        }
+      },
+      "conclusion": "cancelled"
+    },
+    {
+      "code": "7a6b57810fd5f5a2a4f532a8b81538b2729aba78",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49046584474",
+      "id": "49046584474",
+      "release": {
+        "tests": {
+          "tests": 2442,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ]
+        },
+        "classes": 267,
+        "lint": {
+          "severity": {
+            "Warning": 19
+          },
+          "byId": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        }
+      },
+      "conclusion": "cancelled"
+    },
+    {
+      "code": "d223d6bc63b8dcd7bfb4ecaf595b7bd9ae0bcda3",
+      "url": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49047972244",
+      "id": "49047972244",
+      "release": {
+        "tests": {
+          "tests": 2449,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ]
+        },
+        "classes": 267,
+        "lint": {
+          "severity": {
+            "Warning": 19
+          },
+          "byId": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        }
+      },
+      "conclusion": "success",
+      "debug": {
+        "id": "49047972244",
+        "jvm": {
+          "tests": 2449,
+          "skipped": 1,
+          "failures": 0,
+          "errors": 0,
+          "skips": [
+            "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+          ],
+          "testClasses": 267
+        },
+        "lint": {
+          "total": 19,
+          "severity": {
+            "Warning": 19
+          },
+          "issues": {
+            "InlinedApi": 1,
+            "OldTargetApi": 1,
+            "RedundantLabel": 1,
+            "GradleDependency": 8,
+            "ModifierParameter": 1,
+            "TrustAllX509TrustManager": 3,
+            "DataExtractionRules": 1,
+            "ObsoleteSdkInt": 1,
+            "MonochromeLauncherIcon": 2
+          }
+        },
+        "android": {
+          "tests": 88,
+          "skipped": 0,
+          "failures": 0,
+          "errors": 0,
+          "skips": [],
+          "testClasses": 14,
+          "counts": {
+            "NearbyLocationFlowTest": 11,
+            "ChurchDiscoveryScreenTest": 24,
+            "ParishStoryFlowTest": 3,
+            "ChurchSourceSummaryTest": 3,
+            "BookMeaningSheetFlowTest": 1,
+            "ChurchVisitFlowTest": 9,
+            "ScheduleAgendaNativeTest": 6,
+            "ChurchSearchUxTest": 4,
+            "BookReaderPlaybackTest": 1,
+            "ChurchChangeConfirmationTest": 1,
+            "BookJourneyNavigationTest": 1,
+            "TodayArrivalPriorityTest": 6,
+            "ChurchReadingEntryTest": 9,
+            "ParishCalendarFlowTest": 9
+          }
+        },
+        "preparation": {
+          "environment": "READY",
+          "recovery_count": 0,
+          "test_exit_code": 0,
+          "tests_started": true,
+          "readiness": [
+            {
+              "phase": "preflight",
+              "verdict": "READY",
+              "reason": "awake unlocked normal HOME with known visible windows",
+              "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+            },
+            {
+              "phase": "readiness-1",
+              "verdict": "READY",
+              "reason": "awake unlocked normal HOME with known visible windows",
+              "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+            },
+            {
+              "phase": "readiness-2",
+              "verdict": "READY",
+              "reason": "awake unlocked normal HOME with known visible windows",
+              "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "runs": {
+    "v15/paths": {
+      "tests": 33,
+      "passed": 33,
+      "failed": 0,
+      "durationAndroid": "196.129",
+      "classes": [
+        "NearbyLocationFlowTest",
+        "BookReaderPlaybackTest",
+        "ChurchSearchUxTest",
+        "ParishStoryFlowTest",
+        "ChurchSourceSummaryTest",
+        "BookJourneyNavigationTest",
+        "BookMeaningSheetFlowTest",
+        "TodayArrivalPriorityTest",
+        "ParishCalendarFlowTest"
+      ],
+      "failures": []
+    },
+    "v15/reviews": {
+      "tests": 111,
+      "passed": 100,
+      "failed": 11,
+      "durationAndroid": "1,417.8",
+      "classes": [
+        "SchedulePendingSourceViewportFlowTest",
+        "ScheduleSourceReviewFlowTest",
+        "ExplicitScheduleRefreshFlowTest",
+        "ScheduleRefreshFeedbackTest",
+        "ManualSchedulePreemptionTest",
+        "ScheduleAgendaNativeTest",
+        "AutomaticSourceContinuationFlowTest",
+        "ManualOtherSourceSearchFlowTest",
+        "ScheduleCandidateChoicesTest"
+      ],
+      "failures": [
+        "SchedulePendingSourceViewportFlowTest#productionReviewShowsFullCapturedIdentityAndFirstOpenBeforeAnyTestScroll[width=411,height=914,font=1,dark=false]",
+        "SchedulePendingSourceViewportFlowTest#productionReviewShowsFullCapturedIdentityAndFirstOpenBeforeAnyTestScroll[width=320,height=640,font=2,dark=false]",
+        "SchedulePendingSourceViewportFlowTest#productionReviewShowsFullCapturedIdentityAndFirstOpenBeforeAnyTestScroll[width=411,height=914,font=1,dark=true]",
+        "SchedulePendingSourceViewportFlowTest#productionReviewShowsFullCapturedIdentityAndFirstOpenBeforeAnyTestScroll[width=320,height=640,font=2,dark=true]",
+        "ManualSchedulePreemptionTest#manualWebsiteCancelsPendingAutoLookupAndOnlyItsResultReachesTheScreenAndCache[church=true]",
+        "AutomaticSourceContinuationFlowTest#independentSavedDaysAndAScrolledReadingAnchorSurviveBothViewingDirections[dark=false,church=false]",
+        "AutomaticSourceContinuationFlowTest#openingABookOrGenericBackLeavesTheViewingFamilyAndCannotCommitLateSuggestions[dark=false,church=false]",
+        "AutomaticSourceContinuationFlowTest#independentSavedDaysAndAScrolledReadingAnchorSurviveBothViewingDirections[dark=false,church=true]",
+        "AutomaticSourceContinuationFlowTest#independentSavedDaysAndAScrolledReadingAnchorSurviveBothViewingDirections[dark=true,church=false]",
+        "AutomaticSourceContinuationFlowTest#openingABookOrGenericBackLeavesTheViewingFamilyAndCannotCommitLateSuggestions[dark=true,church=false]",
+        "AutomaticSourceContinuationFlowTest#independentSavedDaysAndAScrolledReadingAnchorSurviveBothViewingDirections[dark=true,church=true]"
+      ]
+    },
+    "v16/paths": {
+      "tests": 36,
+      "passed": 36,
+      "failed": 0,
+      "durationAndroid": "312.992",
+      "classes": [
+        "NearbyLocationFlowTest",
+        "BookReaderPlaybackTest",
+        "ChurchSearchUxTest",
+        "ParishStoryFlowTest",
+        "ChurchSourceSummaryTest",
+        "BookJourneyNavigationTest",
+        "BookMeaningSheetFlowTest",
+        "TodayArrivalPriorityTest",
+        "ParishCalendarFlowTest"
+      ],
+      "failures": []
+    },
+    "v18/later": {
+      "tests": 19,
+      "passed": 19,
+      "failed": 0,
+      "durationAndroid": "82.804",
+      "classes": [
+        "ChurchSourceSummaryTest",
+        "ChurchChangeConfirmationTest",
+        "ManualSchedulePreemptionTest",
+        "TodayArrivalPriorityTest",
+        "ParishCalendarFlowTest"
+      ],
+      "failures": []
+    },
+    "v18/held": {
+      "tests": 48,
+      "passed": 48,
+      "failed": 0,
+      "durationAndroid": "216.801",
+      "classes": [
+        "AutomaticSourceContinuationFlowTest"
+      ],
+      "failures": []
+    },
+    "oldtouch/before": {
+      "tests": 2,
+      "passed": 0,
+      "failed": 2,
+      "durationAndroid": "8.32",
+      "classes": [
+        "TodayArrivalPriorityTest"
+      ],
+      "failures": [
+        "TodayArrivalPriorityTest#firstTouchCanFinishWhenTheScheduleAppearsBeforeLift",
+        "TodayArrivalPriorityTest#arrivalWithoutInteractionPrioritisesThePublishedService"
+      ]
+    },
+    "oldtouch/after": {
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "durationAndroid": "13.883",
+      "classes": [
+        "TodayArrivalPriorityTest"
+      ],
+      "failures": []
+    },
+    "v18/reviews": {
+      "tests": 51,
+      "passed": 51,
+      "failed": 0,
+      "durationAndroid": "441.74",
+      "classes": [
+        "NearbyLocationFlowTest",
+        "SchedulePendingSourceViewportFlowTest",
+        "ChurchSearchUxTest",
+        "ScheduleSourceReviewFlowTest",
+        "ParishStoryFlowTest",
+        "BookJourneyNavigationTest",
+        "ScheduleAgendaNativeTest"
+      ],
+      "failures": []
+    },
+    "v18/reader": {
+      "tests": 35,
+      "passed": 35,
+      "failed": 0,
+      "durationAndroid": "262.379",
+      "classes": [
+        "BookReaderPlaybackTest",
+        "BookClueNavigationTest",
+        "BookUpdateOfferStabilityTest",
+        "ContinuousReaderFlowTest",
+        "BookMeaningSheetFlowTest",
+        "BookReaderPolishTest"
+      ],
+      "failures": []
+    },
+    "v19/arrival": {
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "durationAndroid": "33.209",
+      "classes": [
+        "TodayArrivalPriorityTest"
+      ],
+      "failures": []
+    },
+    "v19/polish": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "durationAndroid": "108.875",
+      "classes": [
+        "TodayReadingPolishNativeTest"
+      ],
+      "failures": []
+    },
+    "v19/paths": {
+      "tests": 40,
+      "passed": 40,
+      "failed": 0,
+      "durationAndroid": "267.022",
+      "classes": [
+        "NearbyLocationFlowTest",
+        "ChurchSearchUxTest",
+        "ParishStoryFlowTest",
+        "ChurchSourceSummaryTest",
+        "ChurchChangeConfirmationTest",
+        "BookJourneyNavigationTest",
+        "ManualSchedulePreemptionTest",
+        "ParishCalendarFlowTest",
+        "ScheduleAgendaNativeTest"
+      ],
+      "failures": []
+    },
+    "oldweekly/before": {
+      "tests": 1,
+      "passed": 0,
+      "failed": 1,
+      "durationAndroid": "9.455",
+      "classes": [
+        "TodayArrivalPriorityTest"
+      ],
+      "failures": [
+        "TodayArrivalPriorityTest#datedServiceKeepsTheObservationButtonButReplacesTheWeeklyHours"
+      ]
+    },
+    "v19/held": {
+      "tests": 48,
+      "passed": 48,
+      "failed": 0,
+      "durationAndroid": "365.537",
+      "classes": [
+        "AutomaticSourceContinuationFlowTest"
+      ],
+      "failures": []
+    },
+    "v19/repeat": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "durationAndroid": "47.679",
+      "classes": [
+        "BookReaderPlaybackTest",
+        "ChurchSearchUxTest",
+        "BookMeaningSheetFlowTest"
+      ],
+      "failures": []
+    },
+    "v19/keyboard": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "durationAndroid": "60.7",
+      "classes": [
+        "BookReaderPlaybackTest",
+        "ChurchSearchUxTest",
+        "BookMeaningSheetFlowTest"
+      ],
+      "failures": []
+    },
+    "oldalias/before": {
+      "tests": 1,
+      "passed": 0,
+      "failed": 1,
+      "durationAndroid": "27.29",
+      "classes": [
+        "ChurchChangeConfirmationTest"
+      ],
+      "failures": [
+        "ChurchChangeConfirmationTest#reselectingMapPointAfterSourceChangeKeepsOriginalChurchAndBookmark"
+      ]
+    },
+    "v21/alias": {
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "durationAndroid": "42.518",
+      "classes": [
+        "ChurchDiscoveryScreenTest",
+        "ChurchChangeConfirmationTest"
+      ],
+      "failures": []
+    },
+    "v22/alias": {
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "durationAndroid": "57.679",
+      "classes": [
+        "ChurchDiscoveryScreenTest",
+        "ChurchChangeConfirmationTest"
+      ],
+      "failures": []
+    },
+    "v20/arrival": {
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "durationAndroid": "75.832",
+      "classes": [
+        "TodayArrivalPriorityTest"
+      ],
+      "failures": []
+    },
+    "v20/polish": {
+      "tests": 17,
+      "passed": 17,
+      "failed": 0,
+      "durationAndroid": "163.477",
+      "classes": [
+        "TodayReadingPolishNativeTest",
+        "ScheduleParserRevisionFlowTest"
+      ],
+      "failures": []
+    },
+    "v20/paths": {
+      "tests": 40,
+      "passed": 40,
+      "failed": 0,
+      "durationAndroid": "323.026",
+      "classes": [
+        "NearbyLocationFlowTest",
+        "ChurchSearchUxTest",
+        "ParishStoryFlowTest",
+        "ChurchSourceSummaryTest",
+        "ChurchChangeConfirmationTest",
+        "BookJourneyNavigationTest",
+        "ManualSchedulePreemptionTest",
+        "ParishCalendarFlowTest",
+        "ScheduleAgendaNativeTest"
+      ],
+      "failures": []
+    },
+    "v20/held": {
+      "tests": 48,
+      "passed": 48,
+      "failed": 0,
+      "durationAndroid": "340.188",
+      "classes": [
+        "AutomaticSourceContinuationFlowTest"
+      ],
+      "failures": []
+    },
+    "v20/keyboard": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "durationAndroid": "59.536",
+      "classes": [
+        "BookReaderPlaybackTest",
+        "ChurchSearchUxTest",
+        "BookMeaningSheetFlowTest"
+      ],
+      "failures": []
+    },
+    "v20/recorded": {
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "durationAndroid": "196.036",
+      "classes": [
+        "WeekdayCalendarCase099NativeTest"
+      ],
+      "failures": []
+    },
+    "v23/alias": {
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "durationAndroid": "28.851",
+      "classes": [
+        "ChurchDiscoveryScreenTest",
+        "ChurchChangeConfirmationTest"
+      ],
+      "failures": []
+    },
+    "v23/arrival": {
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "durationAndroid": "46.699",
+      "classes": [
+        "TodayArrivalPriorityTest"
+      ],
+      "failures": []
+    },
+    "v23/polish": {
+      "tests": 17,
+      "passed": 17,
+      "failed": 0,
+      "durationAndroid": "135.6",
+      "classes": [
+        "TodayReadingPolishNativeTest",
+        "ScheduleParserRevisionFlowTest"
+      ],
+      "failures": []
+    },
+    "v23/paths": {
+      "tests": 40,
+      "passed": 40,
+      "failed": 0,
+      "durationAndroid": "258.941",
+      "classes": [
+        "NearbyLocationFlowTest",
+        "ChurchSearchUxTest",
+        "ParishStoryFlowTest",
+        "ChurchSourceSummaryTest",
+        "ChurchChangeConfirmationTest",
+        "BookJourneyNavigationTest",
+        "ManualSchedulePreemptionTest",
+        "ParishCalendarFlowTest",
+        "ScheduleAgendaNativeTest"
+      ],
+      "failures": []
+    },
+    "v23/held": {
+      "tests": 48,
+      "passed": 47,
+      "failed": 1,
+      "durationAndroid": "196.968",
+      "classes": [
+        "AutomaticSourceContinuationFlowTest"
+      ],
+      "failures": [
+        "AutomaticSourceContinuationFlowTest#middayChooserDoesNotWaitForSecondarySitesOrReviveTheirLateResult[dark=true,church=false]"
+      ]
+    },
+    "v23/repeat": {
+      "tests": 48,
+      "passed": 48,
+      "failed": 0,
+      "durationAndroid": "205.347",
+      "classes": [
+        "AutomaticSourceContinuationFlowTest"
+      ],
+      "failures": []
+    },
+    "v23/keyboard": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "durationAndroid": "20.157",
+      "classes": [
+        "BookReaderPlaybackTest",
+        "ChurchSearchUxTest",
+        "BookMeaningSheetFlowTest"
+      ],
+      "failures": []
+    },
+    "v23/recorded": {
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "durationAndroid": "135.001",
+      "classes": [
+        "WeekdayCalendarCase099NativeTest"
+      ],
+      "failures": []
+    },
+    "v23/extra": {
+      "tests": 42,
+      "passed": 42,
+      "failed": 0,
+      "durationAndroid": "201.538",
+      "classes": [
+        "ChurchDiscoveryScreenTest",
+        "ChurchVisitFlowTest",
+        "ChurchReadingEntryTest"
+      ],
+      "failures": []
+    },
+    "v23/ci-local": {
+      "tests": 88,
+      "passed": 88,
+      "failed": 0,
+      "durationAndroid": "357.144",
+      "classes": [
+        "NearbyLocationFlowTest",
+        "ChurchDiscoveryScreenTest",
+        "ParishStoryFlowTest",
+        "ChurchSourceSummaryTest",
+        "BookMeaningSheetFlowTest",
+        "ChurchVisitFlowTest",
+        "ScheduleAgendaNativeTest",
+        "ChurchSearchUxTest",
+        "BookReaderPlaybackTest",
+        "ChurchChangeConfirmationTest",
+        "BookJourneyNavigationTest",
+        "TodayArrivalPriorityTest",
+        "ChurchReadingEntryTest",
+        "ParishCalendarFlowTest"
+      ],
+      "failures": []
+    }
+  },
+  "junit": {
+    "v16/junit": {
+      "tests": 2439,
+      "failed": 1,
+      "failures": [
+        "empty unavailable discovery and thrown discovery both remain errors instead of a successful empty search(ru.liturgyguide.service.schedule.ScheduleCandidateRecoveryTest)"
+      ]
+    },
+    "v17/target": {
+      "tests": 125,
+      "failed": 0
+    },
+    "v17/junit": {
+      "tests": 2442,
+      "failed": 0
+    },
+    "v18/junit": {
+      "tests": 2442,
+      "failed": 0
+    },
+    "v19/junit": {
+      "tests": 2442,
+      "failed": 0
+    },
+    "v20/junit": {
+      "tests": 2442,
+      "failed": 0
+    },
+    "v21/junit": {
+      "tests": 2442,
+      "failed": 0
+    },
+    "v22/junit": {
+      "tests": 2448,
+      "failed": 0
+    },
+    "v23/junit": {
+      "tests": 2449,
+      "failed": 0
+    }
+  },
+  "classes": {
+    "v15/paths": [
+      "NearbyLocationFlowTest",
+      "BookReaderPlaybackTest",
+      "ChurchSearchUxTest",
+      "ParishStoryFlowTest",
+      "ChurchSourceSummaryTest",
+      "BookJourneyNavigationTest",
+      "BookMeaningSheetFlowTest",
+      "TodayArrivalPriorityTest",
+      "ParishCalendarFlowTest"
+    ],
+    "v15/reviews": [
+      "SchedulePendingSourceViewportFlowTest",
+      "ScheduleSourceReviewFlowTest",
+      "ExplicitScheduleRefreshFlowTest",
+      "ScheduleRefreshFeedbackTest",
+      "ManualSchedulePreemptionTest",
+      "ScheduleAgendaNativeTest",
+      "AutomaticSourceContinuationFlowTest",
+      "ManualOtherSourceSearchFlowTest",
+      "ScheduleCandidateChoicesTest"
+    ]
+  },
+  "launches": {
+    "17": {
+      "totalTimeMs": [
+        1425,
+        1211,
+        1618,
+        1488,
+        1826
+      ],
+      "medianMs": 1488
+    },
+    "selected17": {
+      "totalTimeMs": [
+        819,
+        828,
+        753,
+        768,
+        809
+      ],
+      "medianMs": 809
+    },
+    "21": {
+      "totalTimeMs": [
+        922,
+        820,
+        779,
+        921,
+        863
+      ],
+      "medianMs": 863
+    }
+  },
+  "thumbs": 61,
+  "firstDebugAttempt": {
+    "link": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49047972244/attempts/1",
+    "summary": {
+      "id": "49047972244",
+      "jvm": {
+        "tests": 2449,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 267
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 0,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 0,
+        "counts": {}
+      },
+      "preparation": {
+        "environment": "NOT_READY",
+        "recovery_count": 1,
+        "test_exit_code": null,
+        "tests_started": false,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "KNOWN_LAUNCHER_ANR",
+            "reason": "visible focused Android-owned launcher ANR",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "post-recovery",
+            "verdict": "NOT_READY",
+            "reason": "launcher activity lacks one matching hidden window"
+          }
+        ]
+      }
+    }
+  },
+  "secondDebugAttempt": {
+    "link": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49047972244/attempts/2",
+    "summary": {
+      "id": "49047972244",
+      "jvm": {
+        "tests": 2449,
+        "skipped": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": [
+          "ru.liturgyguide.service.book.PublishedVerseTranslationTest.optInRealSourcesPreserve206WholePairsReject12ConflictsGain40And38AndPersistHistoricalTwelveSourceCorpus"
+        ],
+        "testClasses": 267
+      },
+      "lint": {
+        "total": 19,
+        "severity": {
+          "Warning": 19
+        },
+        "issues": {
+          "InlinedApi": 1,
+          "OldTargetApi": 1,
+          "RedundantLabel": 1,
+          "GradleDependency": 8,
+          "ModifierParameter": 1,
+          "TrustAllX509TrustManager": 3,
+          "DataExtractionRules": 1,
+          "ObsoleteSdkInt": 1,
+          "MonochromeLauncherIcon": 2
+        }
+      },
+      "android": {
+        "tests": 69,
+        "skipped": 0,
+        "failures": 1,
+        "errors": 0,
+        "skips": [],
+        "testClasses": 12,
+        "counts": {
+          "NearbyLocationFlowTest": 11,
+          "ChurchDiscoveryScreenTest": 24,
+          "ParishStoryFlowTest": 3,
+          "ChurchSourceSummaryTest": 3,
+          "BookMeaningSheetFlowTest": 1,
+          "ChurchVisitFlowTest": 9,
+          "ScheduleAgendaNativeTest": 6,
+          "ChurchSearchUxTest": 4,
+          "BookReaderPlaybackTest": 1,
+          "ChurchChangeConfirmationTest": 1,
+          "BookJourneyNavigationTest": 1,
+          "TodayArrivalPriorityTest": 5
+        }
+      },
+      "preparation": {
+        "environment": "READY",
+        "recovery_count": 0,
+        "test_exit_code": 1,
+        "tests_started": true,
+        "readiness": [
+          {
+            "phase": "preflight",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-1",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          },
+          {
+            "phase": "readiness-2",
+            "verdict": "READY",
+            "reason": "awake unlocked normal HOME with known visible windows",
+            "home": "com.google.android.apps.nexuslauncher/.NexusLauncherActivity"
+          }
+        ]
+      }
+    },
+    "lastTest": "TodayArrivalPriorityTest#anObservationBeatsTheMorningGuessAndSurvivesAFailedLookup",
+    "lastFailureHadNoMessage": true,
+    "deviceMissingAtTeardown": true
+  },
+  "ciLocalSuite": {
+    "selector": [
+      "ru.liturgyguide.ui.ChurchDiscoveryScreenTest",
+      "ru.liturgyguide.ui.ChurchReadingEntryTest",
+      "ru.liturgyguide.ui.ChurchVisitFlowTest",
+      "ru.liturgyguide.ui.ChurchSearchUxTest",
+      "ru.liturgyguide.ui.NearbyLocationFlowTest",
+      "ru.liturgyguide.ui.ScheduleAgendaNativeTest",
+      "ru.liturgyguide.ui.ParishCalendarFlowTest",
+      "ru.liturgyguide.ui.ParishStoryFlowTest",
+      "ru.liturgyguide.ui.ChurchSourceSummaryTest",
+      "ru.liturgyguide.ui.TodayArrivalPriorityTest",
+      "ru.liturgyguide.ui.ChurchChangeConfirmationTest#reselectingAfterAnEmptyLookupChecksOnceAndKeepsTheBookmark",
+      "ru.liturgyguide.ui.BookMeaningSheetFlowTest#aKeyboardUserReturnsToTheSameFocusedEntryAndRussianLineAfterClosingHelp",
+      "ru.liturgyguide.ui.BookReaderPlaybackTest#explainingAPlayingParagraphStopsItAndKeepsTheLatestLineWithoutAHiddenChapterFeed",
+      "ru.liturgyguide.ui.BookJourneyNavigationTest#aCalendarBookReturnsToItsParishByBothBackActionsAfterStateRestoration"
+    ],
+    "workflow": "2d13d60a30945186d6602b360950123cc554e9b8",
+    "applicationSha256": "e363dc6e641af8fb6dbce98ff15cc5f2319fd8fdf16c37a706bd90f5540f921b",
+    "testApkSha256": "8bf42d85a471b95f40da3919cf3532090fad6ea55168245651aa0b3e6ba808a5"
+  },
+  "secondLookup": {
+    "prep": {
+      "tests": 23,
+      "failed": 1,
+      "failures": [
+        "a parent beyond the display limit still blocks manual input after a second lookup with no timetable(ru.liturgyguide.service.schedule.ChildChurchOwnSiteTest)"
+      ]
+    },
+    "post": {
+      "tests": 23,
+      "failed": 0
+    },
+    "base": "97f9083e122fcbe45a8b2c2d0e56b8ef6835268f",
+    "testSourceSha256": "2495c478e4c56e38cf4b34438b3b3512f87a3265c2f72a9c0a1f0e84a7250c55",
+    "workflowStopped": "https://github.com/jeymog888/PravoslavnyyProvodnik/actions/runs/49047776649",
+    "workflowState": "cancelled"
+  },
+  "firstRuntimeFailure": {
+    "group": "v23/held",
+    "firstFrames": [
+      "java.lang.NullPointerException: Attempt to invoke virtual method 'androidx.compose.runtime.InvalidationResult androidx.compose.runtime.RecomposeScopeImpl.invalidateForResult(java.lang.Object)' on a null object reference",
+      "\tat androidx.compose.runtime.CompositionImpl.addPendingInvalidationsLocked(Composition.kt:843)",
+      "\tat androidx.compose.runtime.CompositionImpl.addPendingInvalidationsLocked(Composition.kt:859)",
+      "\tat androidx.compose.runtime.CompositionImpl.drainPendingModificationsLocked(Composition.kt:714)",
+      "\tat androidx.compose.runtime.CompositionImpl.applyChanges(Composition.kt:1014)",
+      "\tat androidx.compose.runtime.Recomposer.composeInitial$runtime_release(Recomposer.kt:1150)",
+      "\tat androidx.compose.runtime.CompositionImpl.composeInitial(Composition.kt:649)"
+    ],
+    "fullGroupRetry": "v23/repeat"
+  },
+  "initialComposition": {
+    "before": [
+      {
+        "dark": true,
+        "churchPage": true,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 1,
+        "automaticCancelled": 1,
+        "cacheWrites": 1,
+        "sha256": "1ee7edfb302813c41f35c16e014a4623681612bbfca89d14d18d9211cb512492",
+        "frames": 1,
+        "requests": 12,
+        "epoch": 1797124277
+      },
+      {
+        "dark": true,
+        "churchPage": false,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 0,
+        "automaticCancelled": 0,
+        "cacheWrites": 0,
+        "sha256": "67c95644eca39e6d57ef6e20f1a434f1ce01db69f58c47c66012cf82bd33f2db",
+        "frames": 0,
+        "requests": 5,
+        "epoch": 1797124225
+      },
+      {
+        "dark": false,
+        "churchPage": true,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 1,
+        "automaticCancelled": 1,
+        "cacheWrites": 1,
+        "sha256": "cd0b66bd2444a556d114749937447636f9bbf31f04e19b90a80b11e51751e4d6",
+        "frames": 1,
+        "requests": 12,
+        "epoch": 1797124177
+      },
+      {
+        "dark": false,
+        "churchPage": false,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 1,
+        "automaticCancelled": 1,
+        "cacheWrites": 1,
+        "sha256": "1eae30f6bd158fa453e29bb3443346806b0ad8ae932d9a7e8c2d3031ed1b54c8",
+        "frames": 1,
+        "requests": 12,
+        "epoch": 1797124130
+      }
+    ],
+    "repeat": [
+      {
+        "dark": true,
+        "churchPage": true,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 1,
+        "automaticCancelled": 1,
+        "cacheWrites": 1,
+        "sha256": "952f7aaee4e22efc50828016135f835acf70ebaef582ca0fcf3e8a638a62e509",
+        "frames": 1,
+        "requests": 12,
+        "epoch": 1797124826
+      },
+      {
+        "dark": true,
+        "churchPage": false,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 1,
+        "automaticCancelled": 1,
+        "cacheWrites": 1,
+        "sha256": "bbb9baeffff31731c8398b8fbb551a505bc9be9be9dc151ee09ef6fe948d87e7",
+        "frames": 1,
+        "requests": 12,
+        "epoch": 1797124775
+      },
+      {
+        "dark": false,
+        "churchPage": true,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 1,
+        "automaticCancelled": 1,
+        "cacheWrites": 1,
+        "sha256": "49720888cf26c91e6f9c7705d4c3ae9198fc3e1fd1910529c743525c96d613b8",
+        "frames": 1,
+        "requests": 12,
+        "epoch": 1797124726
+      },
+      {
+        "dark": false,
+        "churchPage": false,
+        "fontScale": 2.0,
+        "widthDp": 320,
+        "heightDp": 640,
+        "refreshCalls": 1,
+        "manualCalls": 0,
+        "automaticCalls": 1,
+        "automaticCancelled": 1,
+        "cacheWrites": 1,
+        "sha256": "336e7cfd4e05351b2477ae50f4a55b53123208787f468e004394db901cc4cd56",
+        "frames": 1,
+        "requests": 12,
+        "epoch": 1797124676
+      }
+    ]
+  },
+  "compact": {
+    "before": [
+      "Physical size: 1080x2400",
+      "Physical density: 420",
+      "Night mode: no",
+      "1.0",
+      "1",
+      "null",
+      "1.0",
+      "1.0"
+    ],
+    "during": [
+      "Physical size: 1080x2400",
+      "Override size: 840x1680",
+      "Physical density: 420",
+      "Night mode: yes",
+      "2.0",
+      "1",
+      "null",
+      "1.0",
+      "1.0"
+    ],
+    "after": [
+      "Physical size: 1080x2400",
+      "Physical density: 420",
+      "Night mode: no",
+      "1.0",
+      "1",
+      "null",
+      "1.0",
+      "1.0"
+    ],
+    "launches": [
+      994,
+      825,
+      798
+    ]
+  },
+  "history": {
+    "publishedVerses": {
+      "status": "PASS",
+      "wholePreserved": 206,
+      "conflicts": 12,
+      "psalmGains": 40,
+      "refrainGains": 38,
+      "ownUnchanged": 104,
+      "corpusVersion": 11,
+      "corpusEntries": 3927,
+      "corpusSha256": "91640ea50619ba48cc4c0fa1fbeb01a948b61e9bdcb83082a9522a717f83b252"
+    },
+    "pastWeekends": {
+      "replayAfterMinutes": 15,
+      "proxyForOpeningText": true,
+      "sets": [
+        {
+          "dataset": "reading-field-check.tsv",
+          "sha256": "2dfd7837a8e60042dc4b74f42deb0c078053540ce8956e55e39feb8f18e833b8",
+          "all": {
+            "cases": 52,
+            "clockFirst": 24,
+            "historyFirst": 37,
+            "clockShortlist": 52,
+            "historyShortlist": 52
+          },
+          "hours-proxy": {
+            "cases": 24,
+            "clockFirst": 0,
+            "historyFirst": 11,
+            "clockShortlist": 24,
+            "historyShortlist": 24
+          },
+          "explicit": {
+            "cases": 28,
+            "clockFirst": 24,
+            "historyFirst": 26,
+            "clockShortlist": 28,
+            "historyShortlist": 28
+          }
+        },
+        {
+          "dataset": "reading-holdout.tsv",
+          "sha256": "f5195b51477f14656b7778733ae7978b50f9f133934f99f8a6a4efc0f8354540",
+          "all": {
+            "cases": 17,
+            "clockFirst": 9,
+            "historyFirst": 11,
+            "clockShortlist": 17,
+            "historyShortlist": 17
+          },
+          "hours-proxy": {
+            "cases": 4,
+            "clockFirst": 0,
+            "historyFirst": 0,
+            "clockShortlist": 4,
+            "historyShortlist": 4
+          },
+          "explicit": {
+            "cases": 13,
+            "clockFirst": 9,
+            "historyFirst": 11,
+            "clockShortlist": 13,
+            "historyShortlist": 13
+          }
+        }
+      ]
+    }
+  },
+  "live": {
+    "declaredPosition": {
+      "cacheStatus": "FRESH_NETWORK",
+      "provider": "PHOTON",
+      "found": 9,
+      "elapsedMillis": 8925
+    },
+    "tested": [
+      {
+        "id": "osm:way:91769591",
+        "name": "Храм-памятник в честь Нерукотворного Образа Спасителя",
+        "query": "храм Казань",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 23771,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": false,
+        "bookBlocks": 651,
+        "status": "UNSUPPORTED",
+        "checkedAt": "2026-12-13T00:28:44.784051Z",
+        "records": 0,
+        "suggested": 0,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:95943763",
+        "name": "Храм Петра и Павла",
+        "query": "храм Ярославль",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 3013,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "NO_WEBSITE",
+        "checkedAt": "2026-12-13T00:29:03.368957Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:55228075",
+        "name": "Храм в честь Святых Новомучеников и Исповедников Российских",
+        "query": "храм Новосибирск",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 8845,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "UNAVAILABLE",
+        "checkedAt": "2026-12-13T00:29:06.354492Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:155168069",
+        "name": "Архиерейское подворье. Храм в честь Вознесения Господня",
+        "query": "храм Калуга",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 9838,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": false,
+        "bookBlocks": 641,
+        "status": "NO_WEBSITE",
+        "checkedAt": "2026-12-13T00:29:15.206127Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:321540158",
+        "name": "Церковь Благовещения Пресвятой Богородицы",
+        "query": "церковь Зарайск",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 12364,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": false,
+        "bookBlocks": 647,
+        "status": "NO_WEBSITE",
+        "checkedAt": "2026-12-13T00:29:25.057889Z",
+        "records": 0,
+        "suggested": 2,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      }
+    ],
+    "result": [
+      "OK (2 tests)"
+    ],
+    "revision": "eb347e7f347a5652f2b5543ea2263cd234d13c28"
+  },
+  "visitBefore": {
+    "tested": [
+      {
+        "id": "osm:way:91769591",
+        "name": "Храм-памятник в честь Нерукотворного Образа Спасителя",
+        "query": "храм Казань",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 17701,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "UNSUPPORTED",
+        "checkedAt": "2026-12-13T00:37:09.523255Z",
+        "records": 0,
+        "suggested": 0,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:95943763",
+        "name": "Храм Петра и Павла",
+        "query": "храм Ярославль",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 19269,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "UNAVAILABLE",
+        "checkedAt": "2026-12-13T00:37:20.617487Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:55228075",
+        "name": "Храм в честь Святых Новомучеников и Исповедников Российских",
+        "query": "храм Новосибирск",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 6699,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "UNAVAILABLE",
+        "checkedAt": "2026-12-13T00:37:39.746005Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:155168069",
+        "name": "Архиерейское подворье. Храм в честь Вознесения Господня",
+        "query": "храм Калуга",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 24714,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 641,
+        "status": "UNSUPPORTED",
+        "checkedAt": "2026-12-13T00:37:46.412099Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": "PUBLISHER_GEOMETRY_CHAIN",
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:321540158",
+        "name": "Церковь Благовещения Пресвятой Богородицы",
+        "query": "церковь Зарайск",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 4873,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 647,
+        "status": "NO_WEBSITE",
+        "checkedAt": "2026-12-13T00:38:11.142804Z",
+        "records": 0,
+        "suggested": 2,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      }
+    ],
+    "result": [
+      "OK (1 test)"
+    ],
+    "revision": "f81bb99afd53ac0e6dfed9f41cd8bb30ee628e8a"
+  },
+  "visitAfter": {
+    "tested": [
+      {
+        "id": "osm:way:91769591",
+        "name": "Храм-памятник в честь Нерукотворного Образа Спасителя",
+        "query": "храм Казань",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 12723,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "UNSUPPORTED",
+        "checkedAt": "2026-12-13T01:06:58.569084Z",
+        "records": 0,
+        "suggested": 0,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:95943763",
+        "name": "Храм Петра и Павла",
+        "query": "храм Ярославль",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 26121,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "UNAVAILABLE",
+        "checkedAt": "2026-12-13T01:07:06.562513Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:55228075",
+        "name": "Храм в честь Святых Новомучеников и Исповедников Российских",
+        "query": "храм Новосибирск",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 9322,
+        "bookFromPublishedEvent": true,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 651,
+        "status": "READY",
+        "checkedAt": "2026-12-13T01:07:32.678979Z",
+        "records": 4,
+        "suggested": 3,
+        "publication": true,
+        "regular": false,
+        "bindingMethod": "CHILD_CHURCH_OWN_SITE",
+        "eventTimes": [
+          {
+            "date": "2026-12-12",
+            "time": "08:30"
+          },
+          {
+            "date": "2026-12-12",
+            "time": "17:00"
+          },
+          {
+            "date": "2026-12-13",
+            "time": "08:30"
+          },
+          {
+            "date": "2026-12-13",
+            "time": "17:00"
+          }
+        ]
+      },
+      {
+        "id": "osm:way:155168069",
+        "name": "Архиерейское подворье. Храм в честь Вознесения Господня",
+        "query": "храм Калуга",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 20897,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 641,
+        "status": "UNSUPPORTED",
+        "checkedAt": "2026-12-13T01:07:41.999925Z",
+        "records": 0,
+        "suggested": 3,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": "PUBLISHER_GEOMETRY_CHAIN",
+        "eventTimes": []
+      },
+      {
+        "id": "osm:way:321540158",
+        "name": "Церковь Благовещения Пресвятой Богородицы",
+        "query": "церковь Зарайск",
+        "discoveryCache": "LOCAL_SNAPSHOT",
+        "elapsedMillis": 3161,
+        "bookFromPublishedEvent": false,
+        "bookSaved": true,
+        "bookFromCache": true,
+        "bookBlocks": 647,
+        "status": "NO_WEBSITE",
+        "checkedAt": "2026-12-13T01:08:02.915749Z",
+        "records": 0,
+        "suggested": 2,
+        "publication": false,
+        "regular": false,
+        "bindingMethod": null,
+        "eventTimes": []
+      }
+    ],
+    "result": [
+      "OK (1 test)"
+    ],
+    "revision": "d223d6bc63b8dcd7bfb4ecaf595b7bd9ae0bcda3",
+    "scriptSha256": "9599cb9dc60a99eb28fdd19cc2f3804fb1045d7dbbf78c5c4007790307882a8c"
+  },
+  "checks": {
+    "apk": 302,
+    "harness": 74,
+    "ci-unit": 29
+  }
+}

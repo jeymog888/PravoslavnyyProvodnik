@@ -1,6 +1,8 @@
 """Read-only checks on a signed universal APK for Feoria's existing GitHub channel.
 
 Supply a trusted SHA-256 for the final APK, distinct from the unsigned CI artifact.
+To compare the payload with CI, pass --unsigned app-release-unsigned.apk and
+--unsigned-sha256 with the digest from the verified release artifact's SHA256SUMS.
 For a control run against the public 1.2.0 build, pass --version 1.2.0 --code 17.
 No installation, signing, network requests or app-store eligibility assessment.
 """
@@ -42,12 +44,45 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def sha(path):
+def stream_sha(stream):
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return stream_sha(stream)
+
+
+def zip_payload(path):
+    # APK v2 signatures are outside the ZIP entries. Compare every entry, including
+    # META-INF, independently of archive ordering, alignment padding and timestamps.
+    entries = {}
+    with zipfile.ZipFile(path) as archive:
+        for item in archive.infolist():
+            require(item.orig_filename == item.filename and item.filename not in entries,
+                    "Duplicate or ambiguous ZIP entry: " + item.filename)
+            with archive.open(item) as stream:
+                entries[item.filename] = (item.compress_type, stream_sha(stream))
+    return entries
+
+
+def check_unsigned(signed, unsigned, expected_sha256):
+    unsigned = unsigned.resolve(strict=True)
+    require(unsigned.is_file(), "Unsigned APK file required")
+    require(not signed.samefile(unsigned), "Signed and unsigned APK must be different files")
+    digest = sha(unsigned)
+    require(digest == expected_sha256.lower(), "Unsigned APK SHA-256 mismatch")
+    require(digest != sha(signed), "Unsigned APK is a copy of the signed APK")
+    original = zip_payload(unsigned)
+    final = zip_payload(signed)
+    require(original and original.keys() == final.keys(), "APK entry names differ")
+    for name, entry in original.items():
+        require(entry == final[name], "APK compression method or content differs: " + name)
+    require(sha(unsigned) == digest, "Unsigned APK changed during inspection")
+    return {"unsigned_sha256": digest, "matching_entries": len(original)}
 
 
 def run(*args):
@@ -169,6 +204,8 @@ def check_archive(path, out):
 
 
 def audit(args, out):
+    require((args.unsigned is None) == (args.unsigned_sha256 is None),
+            "--unsigned and --unsigned-sha256 must be supplied together")
     path = args.apk.resolve(strict=True)
     require(path.is_file(), "APK file required")
     digest = sha(path)
@@ -182,6 +219,8 @@ def audit(args, out):
     xml = run(aapt, "dump", "xmltree", path, "AndroidManifest.xml")
     check_manifest(badge, xml, args.version, args.code, out)
     check_archive(path, out)
+    if args.unsigned is not None:
+        out.update(check_unsigned(path, args.unsigned, args.unsigned_sha256))
     require(sha(path) == digest, "APK changed during inspection")
     out["status"] = "PASS"
 
@@ -190,6 +229,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--sha256", required=True)
+    parser.add_argument("--unsigned", type=Path, help="Original unsigned APK from CI")
+    parser.add_argument("--unsigned-sha256", help="Trusted CI SHA-256 for --unsigned")
     parser.add_argument("--version", "--version-name", default="1.4.0")
     parser.add_argument("--code", "--version-code", type=int, default=21)
     parser.add_argument("--toolchain", type=Path, help="Local kit with sdk/ and optional macOS jdk-17*/Contents/Home")

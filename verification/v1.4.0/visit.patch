@@ -1,0 +1,42 @@
+--- a/app/src/androidTest/java/ru/liturgyguide/service/schedule/LiveRandomChurchPipelineTest.kt
++++ b/app/src/androidTest/java/ru/liturgyguide/service/schedule/LiveRandomChurchPipelineTest.kt
+@@ -55,6 +55,12 @@
+     @Test fun fiveUncuratedChurchesUseTheRealAndroidPipeline() = runBlocking {
+         assumeTrue(InstrumentationRegistry.getArguments().getString("liveRandomChurches") == "true")
+-        val context = InstrumentationRegistry.getInstrumentation().targetContext
++        val target = InstrumentationRegistry.getInstrumentation().targetContext
++        val unique = "cold-visit-" + System.currentTimeMillis()
++        val context = object : android.content.ContextWrapper(target) {
++            override fun getApplicationContext(): android.content.Context = this
++            override fun getSharedPreferences(name: String, mode: Int) = target.getSharedPreferences("$unique-$name", mode)
++            override fun getCacheDir() = java.io.File(target.cacheDir, unique).apply { mkdirs() }
++        }
+         val testContext = InstrumentationRegistry.getInstrumentation().context
+         val sample = JsonParser.parseString(testContext.assets.open("discovery/random-churches-2026-11-11.json")
+             .bufferedReader().use { it.readText() }).asJsonArray
+@@ -63,7 +69,7 @@
+         val directory = ChurchDirectoryStore(preferences)
+         val report = mutableListOf<Map<String, Any?>>()
+         val failures = mutableListOf<String>()
+-        val output = context.filesDir.resolve("live-random-churches-08.json")
++        val output = context.filesDir.resolve("visit-report.json")
+         for (entry in sample) {
+             val row = entry.asJsonObject
+             val expected = Gson().fromJson(row.get("selected"), DiscoveredChurch::class.java)
+@@ -85,7 +91,7 @@
+             assertTrue(ChurchDirectoryStore(preferences).records().any { it == saved })
+             val parish = saved.asParish()
+             val now = Instant.now()
+-            val schedule = container.internetSchedules.refresh(parish, now, force = true)
++            val schedule = container.internetSchedules.refreshForVisit(parish, now)
+             val date = now.atZone(ZoneId.of(zone)).toLocalDate()
+             val displayedParish = parish.withInternetSchedule(schedule, now)
+             val event = TodayServiceSelection.pick(displayedParish, date, now, lookAhead = true)?.service
+@@ -109,6 +115,6 @@
+             output.writeText(Gson().toJson(report))
+         }
+         assertEquals(5, report.size)
+-        assertTrue("Functional failures: $failures; every schedule outcome is in live-random-churches-08.json", failures.isEmpty())
++        assertTrue("Functional failures: $failures; every schedule outcome is in visit-report.json", failures.isEmpty())
+     }
+ }

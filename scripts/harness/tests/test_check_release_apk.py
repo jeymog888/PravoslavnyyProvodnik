@@ -1,8 +1,12 @@
 """Synthetic negative controls only. They are not release evidence."""
 import importlib.util
 import io
+import json
 from pathlib import Path
 import struct
+import subprocess
+import sys
+import tempfile
 import unittest
 import zipfile
 
@@ -10,6 +14,70 @@ import zipfile
 spec = importlib.util.spec_from_file_location("check_release", Path(__file__).resolve().parents[1] / "check_release_apk.py")
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
+
+
+class UnsignedComparison(unittest.TestCase):
+    entries = [
+        ("classes.dex", b"sample bytecode", zipfile.ZIP_DEFLATED),
+        ("META-INF/info", b"sample metadata", zipfile.ZIP_STORED),
+    ]
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.unsigned = Path(temp.name) / "app-release-unsigned.apk"
+        self.signed = Path(temp.name) / "signed.apk"
+        self.write(self.unsigned, self.entries)
+        # A ZIP comment models a different whole-file digest, not a real signature.
+        self.write(self.signed, reversed(self.entries))
+
+    def write(self, path, entries):
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.comment = path.name.encode()
+            for name, content, method in entries:
+                archive.writestr(name, content, compress_type=method)
+
+    def test_equal_entries_any_order_report_the_verified_source_digest(self):
+        digest = check.sha(self.unsigned)
+        self.assertEqual(check.check_unsigned(self.signed, self.unsigned, digest.upper()),
+                         {"unsigned_sha256": digest, "matching_entries": 2})
+
+    def test_reject_same_path_copy_and_untrusted_source(self):
+        with self.assertRaisesRegex(ValueError, "different files"):
+            check.check_unsigned(self.signed, self.signed, check.sha(self.signed))
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            check.check_unsigned(self.signed, self.unsigned, "0" * 64)
+        self.unsigned.write_bytes(self.signed.read_bytes())
+        with self.assertRaisesRegex(ValueError, "copy"):
+            check.check_unsigned(self.signed, self.unsigned, check.sha(self.unsigned))
+
+    def test_reject_changes_to_names_members_content_or_compression(self):
+        dex, meta = self.entries
+        digest = check.sha(self.unsigned)
+        for entries in ([dex], [dex, meta, ("extra", b"", 0)], [dex, ("renamed", *meta[1:])],
+                        [dex, (meta[0], b"changed", meta[2])], [(dex[0], dex[1], zipfile.ZIP_STORED), meta]):
+            with self.subTest(entries=entries):
+                self.write(self.signed, entries)
+                with self.assertRaisesRegex(ValueError, "differ"):
+                    check.check_unsigned(self.signed, self.unsigned, digest)
+
+    def test_reject_duplicate_names_in_both_archives(self):
+        for path in (self.unsigned, self.signed):
+            with self.subTest(path=path.name):
+                with self.assertWarns(UserWarning):
+                    self.write(path, self.entries + [self.entries[0]])
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    check.check_unsigned(self.signed, self.unsigned, check.sha(self.unsigned))
+                self.write(path, self.entries)
+
+    def test_cli_rejects_an_incomplete_pair_before_tool_lookup(self):
+        command = [sys.executable, "-B", check.__file__, self.signed, "--sha256", check.sha(self.signed)]
+        for option in (["--unsigned", self.unsigned], ["--unsigned-sha256", check.sha(self.unsigned)]):
+            result = subprocess.run(command + option, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertIn("must be supplied together", report["error"])
 
 
 class ReleaseChecks(unittest.TestCase):
