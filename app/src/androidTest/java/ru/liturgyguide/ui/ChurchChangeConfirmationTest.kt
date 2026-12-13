@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.liturgyguide.di.AppContainer
 import ru.liturgyguide.model.Parish
+import ru.liturgyguide.service.discovery.*
 import ru.liturgyguide.service.schedule.InternetScheduleState
 import ru.liturgyguide.service.schedule.InternetScheduleStatus
 import ru.liturgyguide.service.schedule.InternetSchedules
@@ -160,6 +161,42 @@ class ChurchChangeConfirmationTest {
         } finally {
             finish.complete(Unit)
         }
+    }
+
+    @Test fun reselectingMapPointAfterSourceChangeKeepsOriginalChurchAndBookmark() {
+        seedReading()
+        val before = preferences.all.toMap()
+        assertTrue(before.keys.any(ReadingAcceptanceStore::isBookmarkKey))
+        val snapshot = Instant.parse("2026-11-12T06:00:00Z")
+        val place = context.assets.open(BundledChurchCatalog.ASSET_PATH).bufferedReader().use {
+            LocalChurchCatalog.decode(it, snapshot)
+        }.nearby(GeoPoint(55.82553, 37.24345), 500) {}.single { it.id == "osm:way:186160039" }
+        val discovery = object : PlaceDiscovery {
+            override suspend fun searchPlaces(query: String) = DiscoveryResult.Success(listOf(place),
+                snapshot.toEpochMilli(), DiscoveryCacheStatus.LOCAL_SNAPSHOT, DiscoveryProvider.LOCAL_CATALOG)
+            override suspend fun searchCities(query: String) = error("Expected a name search")
+            override suspend fun findChurches(center: GeoPoint, radiusMeters: Int) = error("Unexpected nearby search")
+        }
+        val schedules = object : InternetSchedules {
+            override fun cached(parish: Parish) = InternetScheduleState(parish.id, InternetScheduleStatus.UNSUPPORTED,
+                website = "https://parish.example/", sourceUrl = "https://parish.example/week/",
+                configuredWebsite = parish.website, sourceNeedsVerification = true)
+            override suspend fun refresh(parish: Parish, now: Instant, force: Boolean, sourceOverride: String?) = cached(parish)
+        }
+        launch(app = AppContainer(context, discoveryOverride = discovery, scheduleOverride = schedules))
+        openPicker()
+        compose.onNodeWithTag("discovery_query").performTextReplacement("Святой Преподобномученицы Елисаветы")
+        compose.onNodeWithTag("discovery_query").performImeAction()
+        closeSoftKeyboard()
+        val pointTag = "discovery_church_${place.id}"
+        compose.onNodeWithTag("discovery_content").performScrollToNode(hasTestTag(pointTag))
+        compose.onNodeWithTag(pointTag).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("church_change_confirmation").assertDoesNotExist()
+        compose.onNodeWithTag("discovery_content").assertDoesNotExist()
+        compose.onNodeWithTag("church_content").assertIsDisplayed()
+        assertEquals(firstId, preferences.getString("church_id", null))
+        assertTrue(ChurchDirectoryStore(preferences).records().none { it.id == place.id })
+        assertUnchanged(before)
     }
 
     @Test fun invalidMetadataWithoutAResolvedChurchStillRequiresConfirmation() {

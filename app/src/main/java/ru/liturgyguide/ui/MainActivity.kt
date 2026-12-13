@@ -1190,7 +1190,9 @@ fun AppNavigation(container: AppContainer, clock: Clock = Clock.systemUTC(),
                     )
                     Screen.DISCOVERY -> ChurchDiscoveryScreen(
                         discovery = container.placeDiscovery,
-                        savedChurches = churches,
+                        // Map aliases verify the original directory URLs. A newly published PDF or
+                        // a user-selected timetable changes the display source, never the building.
+                        savedChurches = baseChurches,
                         onSelectSaved = ::chooseChurch,
                         favorites = favoriteChurches,
                         onToggleFavorite = { id -> favoriteChurches = churchStore.toggleFavorite(id, churches.map { it.id }.toSet()) },
