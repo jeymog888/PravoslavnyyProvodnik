@@ -122,7 +122,31 @@ class TodayArrivalPriorityTest {
         compose.onNodeWithTag("open_service_book").assertIsDisplayed()
         compose.onNodeWithTag("today_late_schedule").assertDoesNotExist()
         compose.onNodeWithTag("today_service_time").assertIsDisplayed().assertTextEquals("09:00")
+        compose.onNodeWithText("Сохранённое расписание").assertIsDisplayed()
+        compose.onNodeWithTag("today_service_relation").assertTextEquals("Время могло измениться. Сверьтесь с храмом.")
         captureReadingScreen("101-no-touch")
+    }
+
+    @Test fun datedServiceKeepsTheObservationButtonButReplacesTheWeeklyHours() {
+        val regular = RegularScheduleSnapshot(ScheduleEntityIdentity.fingerprint(church), church.timezone,
+            "https://parish.example/", source, now.toString(), listOf("Ежедневно — 17:00 Вечернее богослужение."))
+        state.value = InternetScheduleState(church.id, regularSchedule = regular, loading = true)
+        launch()
+        val ask = compose.onNodeWithTag("today_correct_service").assertIsDisplayed().assertTextEquals("Узнать службу")
+        compose.onNodeWithTag("today_regular").assertIsDisplayed()
+        val initial = ask.getUnclippedBoundsInRoot()
+        val identity = ask.fetchSemanticsNode().id
+        ask.performTouchInput { down(center) }
+        publishAtNine()
+        compose.onRoot().performTouchInput { up() }
+        compose.onNodeWithTag("reading_help_close").assertIsDisplayed().performClick()
+        ask.assertIsDisplayed()
+        assertEquals(identity, ask.fetchSemanticsNode().id)
+        assertEquals(initial, ask.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("today_regular").assertDoesNotExist()
+        compose.onNodeWithText("17:00", substring = true).assertDoesNotExist()
+        show("today_service_time").assertTextEquals("09:00")
+        assertTrue(opened.isEmpty())
     }
 
     @Test fun anObservationBeatsTheMorningGuessAndSurvivesAFailedLookup() {

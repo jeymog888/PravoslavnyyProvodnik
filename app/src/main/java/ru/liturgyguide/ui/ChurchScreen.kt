@@ -584,7 +584,7 @@ fun ChurchScreen(churches: List<Parish>, selectedId: String?, currentDate: Local
                                 Text(featured.time, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.testTag("church_service_time"))
                                 ArrivalServiceHeading(featured.title, "church_service")
-                                Text(schedule.relation.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                                Text(schedule.cardNote, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("church_service_relation"))
                             }
                             if (cachedPublication?.yearInferred == true && (schedule.saved || cachedPublication.sourceUrl == church.sourceUrl)) {

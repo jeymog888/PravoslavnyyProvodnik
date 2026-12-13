@@ -81,6 +81,11 @@ internal data class ArrivalSchedule(
     val knownPartial: Boolean = false, val sourceUrl: String? = null, val yearInferred: Boolean = false
 )
 
+// Only the featured card already names the saved copy in its heading.
+// Standalone offers and the agenda still need their complete provenance label.
+internal val ArrivalSchedule.cardNote: String
+    get() = if (saved) "Время могло измениться. Сверьтесь с храмом." else relation.orEmpty()
+
 internal data class ArrivalScheduleOffer(val service: ParishService, val saved: Boolean, val yearInferred: Boolean,
     val knownPartial: Boolean = false, val sourceUrl: String? = null)
 

@@ -434,7 +434,7 @@ class WeekdayCalendarCase099NativeTest(
                     reveal("${prefix}_service_time", container).assertTextEquals(featured.time)
                     reveal("${prefix}_service_title", container).assertTextEquals(featured.title)
                     reveal("${prefix}_service_relation", container).assertTextEquals(if (mode == "cold_saved")
-                        "Сохраненное расписание - проверьте изменения" else "Служба из опубликованного расписания")
+                        "Время могло измениться. Сверьтесь с храмом." else "Служба из опубликованного расписания")
                     val featuredAction = if (church) "church_open_service" else "open_service_book"
                     checkBlock("$mode-$prefix-featured", container, featuredAction, "${prefix}_service_partial_schedule",
                         "${prefix}_service_partial_source", "Часть расписания не удалось прочитать - проверьте сайт храма",

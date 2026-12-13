@@ -130,7 +130,11 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
         (if (featured == null) guidance.regular.isEmpty() && guidance.prompt(date) == null
          else questionOwner == promptOwner && previousPrompt == null)
     SideEffect { questionOwner = promptOwner.takeIf { showQuestion } }
-    val lateSchedule = previousPrompt != null || (showQuestion && featured != null)
+    // A weekly pattern has no ReadingPrompt to retain. Keep only the action the
+    // person reached. Never carry the previous week's hours into a dated service.
+    val observationOnly = readingBeforeSchedule && date == today && featured != null &&
+        personalStart == null && !showQuestion && previousPrompt == null && guidance != null
+    val lateSchedule = previousPrompt != null || (showQuestion && featured != null) || observationOnly
     val inferredYear = schedule?.publication?.let {
         it.yearInferred && (schedule?.saved == true || it.sourceUrl == church?.sourceUrl)
     } == true
@@ -262,7 +266,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                             else {
                                 // A pattern or a reading suggestion is not a dated service.
                                 // Keep the same action above a retained prompt when a time arrives late.
-                                val askFirst = date == today && (previousPrompt != null ||
+                                val askFirst = date == today && (observationOnly || previousPrompt != null ||
                                     guidance.regular.isNotEmpty() || guidance.prompt(date) != null)
                                 if (askFirst) {
                                     Text("Выберите, что видите или слышите в храме.",
@@ -271,11 +275,13 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("today_correct_service")) {
                                         Text("Узнать службу")
                                     }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    if (!observationOnly) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
-                                ReadingHint(guidance, date, "today", if (askFirst) null else correct,
-                                    onRead = { worship, evening -> onOpenBook(date, worship, evening) },
-                                    onSource = onOpenScheduleUrl, previous = previousPrompt)
+                                if (!observationOnly) {
+                                    ReadingHint(guidance, date, "today", if (askFirst) null else correct,
+                                        onRead = { worship, evening -> onOpenBook(date, worship, evening) },
+                                        onSource = onOpenScheduleUrl, previous = previousPrompt)
+                                }
                             }
                         }
                     }
@@ -373,7 +379,7 @@ fun TodayScreen(church: Parish?, now: Instant, internetSchedule: InternetSchedul
                             Text(featured.time, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.testTag("today_service_time"))
                             ArrivalServiceHeading(featured.title, "today_service")
-                            Text(schedule?.relation.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Text(schedule?.cardNote.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("today_service_relation"))
                             if (inferredYear) {
                                 Text("Год не указан - проверьте дату в расписании", style = MaterialTheme.typography.bodyMedium,

@@ -114,7 +114,7 @@ class ScheduleParserRevisionFlowTest(private val churchDetails: Boolean, private
                 publication = own.value.publication!!.copy(fetchedAt = now.minusSeconds(48 * 3_600L).toString()))
         }
         scroll(serviceTime).assertTextEquals("11:30")
-        scroll("${prefix}_service_relation").assertTextEquals("Сохраненное расписание - проверьте изменения")
+        scroll("${prefix}_service_relation").assertTextEquals("Время могло измениться. Сверьтесь с храмом.")
         compose.runOnIdle {
             own.value = own.value.copy(publication = own.value.publication!!.copy(events = listOf(event(date.plusDays(2), "17:00"))))
         }
